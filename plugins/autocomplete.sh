@@ -257,7 +257,7 @@ _bm_autocomplete_ghost_enable() {
         funcname="_bm_ag_k${code}"
         eval "${funcname}() { _bm_autocomplete_ghost_insert $(printf '%q' "$char"); }"
         case $code in
-            34) bind -x '"\\"": _bm_ag_k34' ;;
+            34) bind -x '"\"": _bm_ag_k34' ;;
             39) bind -x "\"'\": _bm_ag_k39" ;;
             92) bind -x '"\\\\": _bm_ag_k92' ;;
             *)  bind -x "\"${char}\": ${funcname}" ;;
@@ -283,7 +283,7 @@ _bm_autocomplete_ghost_disable() {
         printf -v oct '%03o' "$code"
         printf -v char "\\$oct"
         case $code in
-            34) bind '"\\\"": self-insert' ;;
+            34) bind '"\"": self-insert' ;;
             39) bind "\"'\": self-insert" ;;
             92) bind '"\\\\": self-insert' ;;
             *)  bind "\"${char}\": self-insert" ;;
