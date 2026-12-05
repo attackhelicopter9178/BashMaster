@@ -145,11 +145,15 @@ bm_cli_dispatch() {
                 "  quickcmd add <标签> -- <命令> [--comment <说明>]" \
                 "  quickcmd remove <序号>        删除一条快捷命令" \
                 "  quickcmd edit <序号> ...      编辑一条快捷命令" \
-                "  quickcmd list | show          列出快捷命令（bmq = show）" \
-                "  quickcmd startup on|off       开关新终端启动时显示" \
+                "  quickcmd list | show          列出快捷命令" \
+                "  quickcmd menu | bmq           交互菜单：0 退出，1-10 执行" \
+                "  quickcmd run <序号>           直接执行第 n 条（bmq <序号>）" \
+                "  quickcmd startup on|off       开关新终端启动时自动列出" \
                 "  autocomplete status           查看补全状态" \
                 "  autocomplete test <前缀>      预览补全结果" \
+                "  autocomplete on               当前 shell 重新绑定右箭头" \
                 "  autocomplete off              当前 shell 恢复右箭头" \
+                "  autocomplete ghost on|off     开关实验性行内灰色提示" \
                 "" \
                 "提示:" \
                 "  在行尾按右方向键 -> 用历史命令补全当前行。" \

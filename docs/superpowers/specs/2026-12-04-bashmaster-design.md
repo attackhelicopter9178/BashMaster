@@ -23,13 +23,13 @@ BashMaster 是一个 Bash 插件基座：统一加载、管理、使用插件，
 **非目标**
 - Web UI、守护进程、后台服务。
 - 非 Bash 插件（Python/Node/编译型）。
-- 执行快捷命令（本插件只负责"显示与管理"，不执行命令，见反目标）。
+- quickcmd 默认只显示与管理；只有用户通过 `bmq` 菜单显式选择时才执行（2026-12-05 修订）。
 
 **反目标（做了就算失败）**
 - 引入运行时外部依赖（如 jq、dialog、python）。
 - 对配置/数据文件使用 `eval` 或 `source`。
 - 在 `.bashrc` 写入超过一行的启动逻辑。
-- 把快捷命令字符串交给 shell 执行（这是注入面，明确不做）。
+- 在未经用户显式选择的情况下自动执行快捷命令（`bmq` 菜单选择属于显式操作）。
 - 守护进程、端口监听、缓存无限增长。
 
 ## 3. 约束
@@ -198,7 +198,7 @@ QUICKCMD_STARTUP_SHOW=1
 
 插件是否加载只看 `BM_ENABLED_PLUGINS`，不再设各插件 `*_ENABLED` 键，避免双状态不一致。
 
-`config/quickcmd.tsv`：每行 `序号<TAB>标签<TAB>命令<TAB>注释`，最多 10 行，序号为固定槽位 1–10。注释由用户可选填写，为空时显示时不输出；显示格式为 `序号. 标签  命令  # 注释`（无注释则省略 `#` 部分）。删除某条后该序号空出，新增时填入最小空位；`edit <n>` / `remove <n>` 中的 n 指固定槽位号。新增时校验标签/命令/注释不含制表符与换行；**命令只显示，永不执行**。
+`config/quickcmd.tsv`：每行 `序号<TAB>标签<TAB>命令<TAB>注释`，最多 10 行，序号为固定槽位 1–10。注释由用户可选填写，为空时显示时不输出；显示格式为 `序号. 标签  命令  # 注释`（无注释则省略 `#` 部分）。删除某条后该序号空出，新增时填入最小空位；`edit <n>` / `remove <n>` 中的 n 指固定槽位号。新增时校验标签/命令/注释不含制表符与换行；**默认只显示；只有 `bmq` 菜单选择或 `quickcmd run` 显式执行时才交给 shell。**
 
 ### 5.7 安装 / 卸载
 
@@ -253,3 +253,11 @@ QUICKCMD_STARTUP_SHOW=1
 - `bashmaster quickcmd enable|disable` 改名为 `bashmaster quickcmd startup on|off`，明确它只控制启动显示。
 - 快捷命令用固定槽位 1–10；删除留空，新增填最小空位。
 - `banner set-art <file>` 把外部文件校验后复制到 `<INSTALL_DIR>/config/art/`，配置只存相对路径。
+
+## 10. 2026-12-05 修订
+
+- 启动只显示 banner；`QUICKCMD_STARTUP_SHOW` 默认改为 `0`，需要时用 `quickcmd startup on` 开启。
+- `bmq` 改为交互菜单：`0` 退出，`1-10` 执行对应槽位；`bmq 3` 直接执行第 3 条；`bmq add ...` 等仍是 `bashmaster quickcmd ...` 的简写，全拼保留。
+- 快捷命令执行使用 `builtin eval` 在**当前 shell** 运行（支持 `cd`、别名）；数据文件权限 `0600` 且仅属主可写。只应添加可信命令。渲染/列出仍然不执行。
+- banner 改为紧凑的 4 行细线 figlet，大小写混合，使用**固定小缩进**（8 空格）而不是按终端宽度绝对居中，避免窗口缩放时错位。
+- 幽灵补全为**实验性、默认关闭**（`AUTOCOMPLETE_GHOST=0`）。`bashmaster autocomplete ghost on` 会绑定可打印键，并在 readline 重绘后由短命子 shell 在行尾绘制灰色后缀；右方向键/End 接受。每个按键都会触发重绘，可能出现闪烁、缩放残影和与其它 readline 绑定的冲突，属于已知限制；`ghost off` 恢复默认绑定。

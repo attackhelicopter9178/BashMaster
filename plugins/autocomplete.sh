@@ -1,8 +1,14 @@
-# Built-in autocomplete plugin. Pure Bash, no eval and no runtime external
-# dependencies. The plugin requires Bash 4.0+ (bind -x / READLINE_LINE); the
-# rest of the base stays Bash 3.2 compatible, so it disables itself at runtime.
+# Built-in autocomplete plugin. The normal path is pure Bash with no eval and
+# no runtime external dependencies. The plugin requires Bash 4.0+ (bind -x /
+# READLINE_LINE); the rest of the base stays Bash 3.2 compatible, so it
+# disables itself at runtime. The optional ghost mode is opt-in and is the only
+# part that generates per-key functions and uses a short-lived helper job.
 BM_PLUGIN_NAME="autocomplete"
 BM_PLUGIN_VERSION="1.0.0"
+
+bm_autocomplete_init() {
+    bm_config_register_keys AUTOCOMPLETE_GHOST
+}
 
 # 0 = supported. Default major is BASH_VERSINFO[0]; 4.0+ is required.
 _bm_autocomplete_supported() {
@@ -96,6 +102,9 @@ bm_autocomplete_startup() {
     bind -x '"\eOC": _bm_autocomplete_accept' 2>/dev/null || :
     bind -m vi-insert -x '"\e[C": _bm_autocomplete_accept' 2>/dev/null || :
     bind -m vi-insert -x '"\eOC": _bm_autocomplete_accept' 2>/dev/null || :
+    if [[ ${AUTOCOMPLETE_GHOST:-0} == 1 ]]; then
+        _bm_autocomplete_ghost_enable || :
+    fi
     return 0
 }
 
@@ -122,38 +131,247 @@ _bm_autocomplete_accept() {
         return 0
     fi
 
-    READLINE_LINE=$match
-    READLINE_POINT=${#match}
+    # Append only the missing suffix. The typed prefix is left byte-for-byte
+    # unchanged (Bash still redraws the line after any bind -x, but this keeps
+    # the buffer change minimal and avoids re-quoting the prefix).
+    line="${line}${match:${#line}}"
+    READLINE_LINE=$line
+    READLINE_POINT=${#line}
+    return 0
+}
+
+# ===== Experimental inline ghost mode (opt-in) =====
+# Readline has no hint buffer, so this paint-after-redraw approach needs a
+# short-lived helper job per keystroke and can flicker or leave artifacts
+# (especially on resize). It is disabled by default and only enabled with
+# `bashmaster autocomplete ghost on` (AUTOCOMPLETE_GHOST=1).
+_BM_AG_ON=0
+_BM_AG_GHOST=''
+
+_bm_autocomplete_ghost_clear() {
+    # Only clear when we actually painted something; otherwise Ctrl-U etc. at
+    # a mid-line cursor would erase the user's own text to the right.
+    if [[ -n $_BM_AG_GHOST ]]; then
+        printf '\033[K' > /dev/tty 2>/dev/null || :
+    fi
+    _BM_AG_GHOST=''
+}
+
+_bm_autocomplete_ghost_paint() {
+    local suffix=${1-}
+    [[ -n $suffix ]] || return 0
+    _BM_AG_GHOST=$suffix
+    # Launch the helper from a throwaway subshell: the parent shell then never
+    # prints "[1] pid" and never keeps a job-table entry for it.
+    ( {
+        # Let readline finish its own redraw, then paint at the cursor and
+        # step back over the ghost so the logical cursor stays put.
+        read -r -t 0.001 < /dev/null 2>/dev/null || :
+        printf '\033[38;5;244m%s\033[0m\033[%dD' "$suffix" "${#suffix}" > /dev/tty
+    } & ) 2>/dev/null || :
+    return 0
+}
+
+_bm_autocomplete_ghost_update() {
+    local line=${READLINE_LINE-} point=${READLINE_POINT-0} cand suffix
+    # Only suggest at end-of-line; if the cursor moved, drop tracking without
+    # clearing (clearing there could delete the user's text).
+    if (( point != ${#line} )); then
+        _BM_AG_GHOST=''
+        return 0
+    fi
+    _bm_autocomplete_ghost_clear
+    [[ -n $line && $line != *$'\n'* ]] || return 0
+    cand=$(_bm_autocomplete_candidates | _bm_autocomplete_pick "$line") || return 0
+    [[ -n $cand ]] || return 0
+    suffix=${cand:${#line}}
+    [[ -n $suffix ]] || return 0
+    _bm_autocomplete_ghost_paint "$suffix"
+}
+
+_bm_autocomplete_ghost_insert() {
+    local char=${1-} line=${READLINE_LINE-} point=${READLINE_POINT-0}
+    # At end-of-line the ghost sits to the right; clear it before redrawing.
+    (( point == ${#line} )) && _bm_autocomplete_ghost_clear
+    READLINE_LINE="${line:0:point}${char}${line:point}"
+    READLINE_POINT=$((point + 1))
+    _bm_autocomplete_ghost_update
+}
+
+_bm_autocomplete_ghost_accept() {
+    local line=${READLINE_LINE-} point=${READLINE_POINT-0} suffix=$_BM_AG_GHOST
+    if (( point < ${#line} )); then
+        READLINE_POINT=$((point + 1))
+        return 0
+    fi
+    _bm_autocomplete_ghost_clear
+    if [[ -n $suffix ]]; then
+        READLINE_LINE="${line}${suffix}"
+        READLINE_POINT=${#READLINE_LINE}
+    else
+        _bm_autocomplete_accept
+    fi
+    return 0
+}
+
+_bm_autocomplete_ghost_backspace() {
+    local line=${READLINE_LINE-} point=${READLINE_POINT-0}
+    _bm_autocomplete_ghost_clear
+    if (( point > 0 )); then
+        READLINE_LINE="${line:0:point-1}${line:point}"
+        READLINE_POINT=$((point - 1))
+    fi
+    _bm_autocomplete_ghost_update
+}
+
+_bm_autocomplete_ghost_kill_line() {
+    _bm_autocomplete_ghost_clear
+    READLINE_LINE=''
+    READLINE_POINT=0
+}
+
+_bm_autocomplete_ghost_kill_word() {
+    local line=${READLINE_LINE-} point=${READLINE_POINT-0} start=$point
+    _bm_autocomplete_ghost_clear
+    while (( start > 0 )) && [[ ${line:start-1:1} == ' ' ]]; do
+        start=$((start - 1))
+    done
+    while (( start > 0 )) && [[ ${line:start-1:1} != ' ' ]]; do
+        start=$((start - 1))
+    done
+    READLINE_LINE="${line:0:start}${line:point}"
+    READLINE_POINT=$start
+    _bm_autocomplete_ghost_update
+}
+
+_bm_autocomplete_ghost_enable() {
+    _bm_autocomplete_supported || return 1
+    [[ $- == *i* ]] || return 1
+    (( _BM_AG_ON )) && return 0
+    _BM_AG_ON=1
+    local code oct char funcname
+    for ((code=32; code<=126; code++)); do
+        printf -v oct '%03o' "$code"
+        printf -v char "\\$oct"
+        funcname="_bm_ag_k${code}"
+        eval "${funcname}() { _bm_autocomplete_ghost_insert $(printf '%q' "$char"); }"
+        case $code in
+            34) bind -x '"\\"": _bm_ag_k34' ;;
+            39) bind -x "\"'\": _bm_ag_k39" ;;
+            92) bind -x '"\\\\": _bm_ag_k92' ;;
+            *)  bind -x "\"${char}\": ${funcname}" ;;
+        esac
+    done
+    bind -x '"\e[C": _bm_autocomplete_ghost_accept'
+    bind -x '"\eOC": _bm_autocomplete_ghost_accept'
+    bind -x '"\e[F": _bm_autocomplete_ghost_accept'
+    bind -x '"\eOF": _bm_autocomplete_ghost_accept'
+    bind -x '"\C-?": _bm_autocomplete_ghost_backspace'
+    bind -x '"\C-h": _bm_autocomplete_ghost_backspace'
+    bind -x '"\C-u": _bm_autocomplete_ghost_kill_line'
+    bind -x '"\C-w": _bm_autocomplete_ghost_kill_word'
+    return 0
+}
+
+_bm_autocomplete_ghost_disable() {
+    _bm_autocomplete_ghost_clear
+    (( _BM_AG_ON )) || return 0
+    _BM_AG_ON=0
+    local code oct char
+    for ((code=32; code<=126; code++)); do
+        printf -v oct '%03o' "$code"
+        printf -v char "\\$oct"
+        case $code in
+            34) bind '"\\\"": self-insert' ;;
+            39) bind "\"'\": self-insert" ;;
+            92) bind '"\\\\": self-insert' ;;
+            *)  bind "\"${char}\": self-insert" ;;
+        esac
+        unset -f "_bm_ag_k${code}" 2>/dev/null || :
+    done
+    bind '"\e[C": forward-char'
+    bind '"\eOC": forward-char'
+    bind '"\e[F": end-of-line'
+    bind '"\eOF": end-of-line'
+    bind '"\C-?": backward-delete-char'
+    bind '"\C-h": backward-delete-char'
+    bind '"\C-u": unix-line-discard'
+    bind '"\C-w": unix-word-rubout'
+    # Restore the normal right-arrow history completion.
+    bm_autocomplete_startup
     return 0
 }
 
 # CLI entry point: status | test <prefix> | off. The plugin is only dispatched
 # by the core when enabled, so `enabled` reflects the current enabled list.
 bm_autocomplete_cli() {
-    local sub=${1:-} ver supported=no bound=no enabled=disabled blist
+    local sub=${1:-} ver supported=no bound=no enabled=disabled blist ghost_state=''
     case $sub in
         ''|help|-h|--help)
             printf '%s\n' \
                 "用法: bashmaster autocomplete <子命令>" \
-                "  status        查看版本/绑定/启用状态" \
+                "  status        查看版本/绑定/启用/ghost 状态" \
                 "  on            在当前 shell 启用（重新绑定右方向键）" \
                 "  test <前缀>   预览将补全成的整行（可写多个词）" \
-                "  off           当前 shell 恢复右箭头的普通移动"
+                "  off           当前 shell 恢复右箭头的普通移动" \
+                "  ghost on|off  开关实验性行内灰色提示（默认关闭，emacs 模式）"
             return 0
             ;;
         status)
             ver="${BASH_VERSINFO[0]-0}.${BASH_VERSINFO[1]-0}"
             _bm_autocomplete_supported && supported=yes
             if [[ $- == *i* ]] && blist=$(bind -X 2>/dev/null) &&
-                [[ $blist == *_bm_autocomplete_accept* ]]; then
+                [[ $blist == *_bm_autocomplete_accept* ||
+                   $blist == *_bm_autocomplete_ghost_accept* ]]; then
                 bound=yes
             fi
             _bm_is_enabled autocomplete && enabled=enabled
+            if (( _BM_AG_ON )); then
+                ghost_state='on (active)'
+            elif [[ ${AUTOCOMPLETE_GHOST:-0} == 1 ]]; then
+                ghost_state='on (next interactive shell)'
+            else
+                ghost_state='off'
+            fi
             printf 'supported: %s (Bash %s)\n' "$supported" "$ver"
             printf 'bound: %s\n' "$bound"
             printf 'enabled: %s\n' "$enabled"
+            printf 'ghost: %s\n' "$ghost_state"
             printf 'hint: 光标在行尾时按右方向键补全；若刚启用，先执行 bashmaster autocomplete on\n'
             return 0
+            ;;
+        ghost)
+            case ${2:-} in
+                on)
+                    bm_config_set AUTOCOMPLETE_GHOST 1 || return 1
+                    if _bm_autocomplete_ghost_enable; then
+                        printf 'autocomplete: 幽灵补全已开启（实验性）\n'
+                    else
+                        printf 'autocomplete: 已写入配置；当前 shell 非交互或版本不支持，下次交互式启动生效\n' >&2
+                    fi
+                    return 0
+                    ;;
+                off)
+                    bm_config_set AUTOCOMPLETE_GHOST 0 || return 1
+                    _bm_autocomplete_ghost_disable
+                    printf 'autocomplete: 幽灵补全已关闭\n'
+                    return 0
+                    ;;
+                ''|status)
+                    if (( _BM_AG_ON )); then
+                        printf 'ghost: on (active)\n'
+                    elif [[ ${AUTOCOMPLETE_GHOST:-0} == 1 ]]; then
+                        printf 'ghost: on (next interactive shell)\n'
+                    else
+                        printf 'ghost: off\n'
+                    fi
+                    return 0
+                    ;;
+                *)
+                    printf 'autocomplete: usage: ghost on|off|status\n' >&2
+                    return 1
+                    ;;
+            esac
             ;;
         test)
             # Use this shell's live history; command substitution keeps the

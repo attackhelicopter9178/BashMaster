@@ -71,7 +71,7 @@ test_install_single_bashrc_line() {
     assert_true test -d "$BM_INSTALL_DIR/plugins" "plugins/ is installed"
     assert_true test -f "$BM_INSTALL_DIR/config/bm.conf" "config/bm.conf is installed"
     assert_eq "$(< "$BM_INSTALL_DIR/config/bm.conf")" \
-        $'BM_ENABLED_PLUGINS="banner quickcmd autocomplete"\nBANNER_ART_FILE=""\nQUICKCMD_STARTUP_SHOW=1' \
+        $'BM_ENABLED_PLUGINS="banner quickcmd autocomplete"\nBANNER_ART_FILE=""\nQUICKCMD_STARTUP_SHOW=0' \
         "initial config uses the required default keys"
 }
 

@@ -6,6 +6,7 @@ test_banner_setup() {
         bm_write_file "$BM_TEST_TMP/config/bm.conf"
     BM_BM_DIR="$BM_TEST_TMP"
     BANNER_ART_FILE=""
+    PS1=''
     if declare -F bm_banner_init >/dev/null; then
         bm_banner_init
     fi
@@ -16,11 +17,10 @@ test_banner_default_render() {
     local out plain art first
     local expected
     expected=$(cat <<'ART'
- ____    _  __  __    _
-| __ )   __ _  ___ | |__ |  \/  |   __ _  ___ | |_   ___  _ __
-|  _ \  / _` | / __| | '_ \ | |\/| |  / _` | / __| | __|  / _ \ | '__|
-| |_) | | (_| | \__ \ | | | | | |  | | | (_| | \__ \ | |_ |  __/ | |
-|____/  \__,_| |___/ |_| |_| |_|  |_|  \__,_| |___/  \__|  \___| |_|
+ ___               _                           _
+| _ )  __ _   ___ | |_    __  __   __ _   ___ | |_   ___   _ _
+| _ \ / _` | (_-< | ' \  |  \/  | / _` | (_-< |  _| / -_) | '_|
+|___/ \__,_| /__/ |_||_| |_|  |_| \__,_| /__/  \__| \__|  |_|
 ART
 )
 

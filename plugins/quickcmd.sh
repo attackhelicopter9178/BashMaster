@@ -1,6 +1,8 @@
-# Built-in quickcmd plugin. Pure Bash, Bash 3.2 compatible, no eval and no
-# runtime dependencies. Command text is displayed as literal data and is
-# never handed to the shell.
+# Built-in quickcmd plugin. Pure Bash, Bash 3.2 compatible, no runtime
+# dependencies. Command text is displayed as literal data and is never handed
+# to the shell on its own. It is executed only when the user explicitly runs a
+# slot through the bmq menu / `quickcmd run`, which uses `builtin eval` in the
+# current shell.
 BM_PLUGIN_NAME="quickcmd"
 BM_PLUGIN_VERSION="1.0.0"
 
@@ -157,9 +159,8 @@ _bm_quickcmd_do_edit() {
     done
 }
 
-bm_quickcmd_render() {
+_bm_quickcmd_print() {
     local i label cmd note
-    _bm_quickcmd_read || return 1
     for ((i=1; i<=10; i++)); do
         [[ -n ${_BM_QC_LABEL[$i]+x} ]] || continue
         label=${_BM_QC_LABEL[$i]}
@@ -172,6 +173,78 @@ bm_quickcmd_render() {
         fi
     done
     return 0
+}
+
+bm_quickcmd_render() {
+    _bm_quickcmd_read || return 1
+    _bm_quickcmd_print
+}
+
+_bm_quickcmd_has_entries() {
+    local i
+    for ((i=1; i<=10; i++)); do
+        [[ -n ${_BM_QC_LABEL[$i]+x} ]] && return 0
+    done
+    return 1
+}
+
+# Execute slot <n> in the current shell. The command text is user-managed
+# data; execution is opt-in via bmq/quickcmd run and is documented as such.
+_bm_quickcmd_run() {
+    local n=${1:-} cmd
+    _bm_quickcmd_valid_slot "$n" || {
+        printf 'quickcmd: 序号需为 1-10\n' >&2
+        return 1
+    }
+    n=$((10#$n))
+    _bm_quickcmd_read || {
+        printf 'quickcmd: 无法读取快捷命令数据\n' >&2
+        return 1
+    }
+    [[ -n ${_BM_QC_LABEL[$n]+x} ]] || {
+        printf 'quickcmd: 第 %s 条不存在\n' "$n" >&2
+        return 1
+    }
+    cmd=${_BM_QC_COMMAND[$n]}
+    [[ -n $cmd ]] || {
+        printf 'quickcmd: 第 %s 条命令为空\n' "$n" >&2
+        return 1
+    }
+    printf 'bashmaster: 运行 %s\n' "$cmd" >&2
+    builtin eval "$cmd"
+}
+
+# Interactive menu used by bare `bmq`: 0 exits, 1-10 runs the slot.
+_bm_quickcmd_menu() {
+    local choice
+    _bm_quickcmd_read || {
+        printf 'quickcmd: 无法读取快捷命令数据\n' >&2
+        return 1
+    }
+    if ! _bm_quickcmd_has_entries; then
+        printf 'quickcmd: 还没有快捷命令。添加示例:\n' >&2
+        printf '  bashmaster quickcmd add "磁盘" -- "df -h" --comment "查看磁盘用量"\n' >&2
+        return 0
+    fi
+    _bm_quickcmd_print
+    printf ' 0. 退出\n'
+    # Non-interactive stdin (pipe/script) only lists; never blocks.
+    if [[ ! -t 0 ]]; then
+        return 0
+    fi
+    while :; do
+        printf '请选择 [0-10]: '
+        IFS= read -r choice || return 0
+        case $choice in
+            0|'') return 0 ;;
+        esac
+        if _bm_quickcmd_valid_slot "$choice" &&
+           [[ -n ${_BM_QC_LABEL[$((10#$choice))]+x} ]]; then
+            _bm_quickcmd_run "$choice"
+            return $?
+        fi
+        printf 'quickcmd: 无效选择，请输入 0-10\n' >&2
+    done
 }
 
 bm_quickcmd_startup() {
@@ -188,8 +261,10 @@ bm_quickcmd_cli() {
                 "  add <标签> -- <命令> [--comment <说明>]" \
                 "  remove <序号>" \
                 "  edit <序号> [--label <标签>] [--command <命令>] [--comment <说明>]" \
-                "  list | show          列出快捷命令（bmq = show）" \
-                "  startup on|off       开关新终端启动时显示"
+                "  list | show          列出快捷命令" \
+                "  menu                 交互菜单（bmq）：0 退出，1-10 执行" \
+                "  run <序号>           直接执行第 n 条" \
+                "  startup on|off       开关新终端启动时自动列出"
             return 0
             ;;
         add)
@@ -266,6 +341,16 @@ bm_quickcmd_cli() {
                 printf 'quickcmd: 还没有快捷命令。添加示例:\n' >&2
                 printf '  bashmaster quickcmd add "磁盘" -- "df -h" --comment "查看磁盘用量"\n' >&2
             fi
+            ;;
+        menu)
+            _bm_quickcmd_menu
+            ;;
+        run)
+            if (($# != 2)); then
+                printf 'quickcmd: usage: run <n>\n' >&2
+                return 1
+            fi
+            _bm_quickcmd_run "$2"
             ;;
         startup)
             if (($# != 2)); then

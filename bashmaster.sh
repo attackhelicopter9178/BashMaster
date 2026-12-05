@@ -51,12 +51,17 @@ bashmaster() { bm_cli_dispatch "$@"; }
 bm() { bashmaster "$@"; }
 bmq() {
     if _bm_is_enabled quickcmd; then
-        # No arguments: show the list (compatible with the original bmq).
-        # With arguments: forward to quickcmd, so `bmq add ...` works too.
-        if (($#)); then
-            bashmaster quickcmd "$@"
+        # Bare `bmq` opens the menu (0 exits, 1-10 runs a slot). A numeric
+        # argument runs that slot directly; any other argument is forwarded,
+        # so `bmq add ...` / `bmq list` keep working.
+        if (($# == 0)); then
+            bashmaster quickcmd menu
+        elif [[ $1 == 0 ]]; then
+            return 0
+        elif [[ $1 =~ ^[0-9]+$ ]]; then
+            bashmaster quickcmd run "$1"
         else
-            bashmaster quickcmd show
+            bashmaster quickcmd "$@"
         fi
     else
         printf 'bashmaster: quickcmd is not enabled\n' >&2

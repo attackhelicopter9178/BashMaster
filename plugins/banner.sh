@@ -39,10 +39,10 @@ _bm_banner_prompt_line() {
 }
 
 bm_banner_render() {
-    local art_file=${BANNER_ART_FILE:-} path='' line art c0 i=0 pad width
+    local art_file=${BANNER_ART_FILE:-} path='' line art c0 i=0
+    local indent=8
     local -a colors=(
-        $'\033[1;36m' $'\033[1;34m' $'\033[1;35m'
-        $'\033[1;31m' $'\033[1;33m'
+        $'\033[1;36m' $'\033[1;34m' $'\033[1;35m' $'\033[1;31m'
     )
 
     if [[ -n $art_file ]]; then
@@ -57,23 +57,20 @@ bm_banner_render() {
     fi
 
     # Built-in art is stored in a variable: no cat at startup. This is plain
-    # startup output; it never touches PS1 or the current prompt. The art is
-    # classic line-style figlet (mixed case, no '#') centred in the terminal.
+    # startup output; it never touches PS1 or the current prompt. The art is a
+    # compact mixed-case line-style figlet with a small FIXED indent (never
+    # absolute centring, so resizing does not push it around the screen).
     _bm_banner_prompt_line
     c0=$'\033[0m'
     IFS= read -r -d '' art <<'BANNER' || :
- ____    _  __  __    _
-| __ )   __ _  ___ | |__ |  \/  |   __ _  ___ | |_   ___  _ __
-|  _ \  / _` | / __| | '_ \ | |\/| |  / _` | / __| | __|  / _ \ | '__|
-| |_) | | (_| | \__ \ | | | | | |  | | | (_| | \__ \ | |_ |  __/ | |
-|____/  \__,_| |___/ |_| |_| |_|  |_|  \__,_| |___/  \__|  \___| |_|
+ ___               _                           _
+| _ )  __ _   ___ | |_    __  __   __ _   ___ | |_   ___   _ _
+| _ \ / _` | (_-< | ' \  |  \/  | / _` | (_-< |  _| / -_) | '_|
+|___/ \__,_| /__/ |_||_| |_|  |_| \__,_| /__/  \__| \__|  |_|
 BANNER
     art=${art%$'\n'}
-    width=${COLUMNS:-80}
     while IFS= read -r line; do
-        pad=$(( (width - ${#line}) / 2 ))
-        (( pad < 0 )) && pad=0
-        printf '%*s%s%s%s\n' "$pad" '' "${colors[i]}" "$line" "$c0"
+        printf '%*s%s%s%s\n' "$indent" '' "${colors[i]}" "$line" "$c0"
         i=$(( (i + 1) % ${#colors[@]} ))
     done <<< "$art"
     return 0

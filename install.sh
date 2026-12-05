@@ -93,7 +93,7 @@ if [[ ! -f $DIR/config/bm.conf ]]; then
     ( umask 077; printf '%s\n' \
         'BM_ENABLED_PLUGINS="banner quickcmd autocomplete"' \
         'BANNER_ART_FILE=""' \
-        'QUICKCMD_STARTUP_SHOW=1' > "$DIR/config/bm.conf" ) ||
+        'QUICKCMD_STARTUP_SHOW=0' > "$DIR/config/bm.conf" ) ||
         _bm_die 'cannot write config/bm.conf'
 fi
 

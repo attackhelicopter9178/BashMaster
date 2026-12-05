@@ -2,11 +2,11 @@
 
 BashMaster 是一个 Bash 插件基座：用一个统一入口加载、管理、使用插件，并向插件开发者提供稳定的接口。它自带三个内置插件——终端美化（banner）、快捷命令（quickcmd）与历史补全（autocomplete）。
 
-> 当前状态：功能已完整实现并通过全量测试（71/71）。设计见 [`docs/superpowers/specs/2026-12-04-bashmaster-design.md`](docs/superpowers/specs/2026-12-04-bashmaster-design.md) 与 [`docs/superpowers/specs/2026-12-05-autocomplete-design.md`](docs/superpowers/specs/2026-12-05-autocomplete-design.md)。
+> 当前状态：功能已完整实现并通过全量测试（73/73）。设计见 [`docs/superpowers/specs/2026-12-04-bashmaster-design.md`](docs/superpowers/specs/2026-12-04-bashmaster-design.md) 与 [`docs/superpowers/specs/2026-12-05-autocomplete-design.md`](docs/superpowers/specs/2026-12-05-autocomplete-design.md)。
 
 ## 设计目标
 
-- **安全**：不执行配置/数据内容，不引入网络/后台进程，路径与权限有护栏。
+- **安全**：配置只按白名单解析、从不执行；**quickcmd 命令只在你通过 `bmq` 菜单显式选择时执行**；不引入网络/后台进程；路径与权限有护栏。
 - **稳定**：非交互式 shell 无副作用，安装/卸载幂等。
 - **高效**：启动路径以 Bash 内建为主；权限校验用 `stat`，配置缺失自愈时用 `mkdir`/`cat`/`mv`；插件按需加载。
 - **清洁**：所有文件在一个安装目录；`.bashrc` 只写一行；卸载零残留。
@@ -15,9 +15,9 @@ BashMaster 是一个 Bash 插件基座：用一个统一入口加载、管理、
 
 - 统一 CLI 入口：`bashmaster`（短命令 `bm`）；直接输入 `bashmaster` 或 `bm` 显示帮助。
 - 插件管理：`list` / `enable` / `disable` / `config`。
-- **banner 插件**：启动时先显示一行当前 `PS1`（含当前目录），下方居中显示彩色大字 "BashMaster"（细线 figlet、大小写混合）；只作为启动输出打印，不修改 `PS1`；渲染逻辑可覆盖，为自定义显示打下基础。
-- **quickcmd 插件**：管理 1–10 条快捷命令，每条可附一条可选注释（显示在命令后）；新终端启动时显示，也可用 `bmq` 随时调出。`bmq add ...` 等同 `bashmaster quickcmd add ...`；`--` 可省略；标签/命令/说明含制表符、换行或回车时会被拒绝并提示。快捷命令只显示、不执行；没有条目时 `bmq` 会给出添加示例。
-- **autocomplete 插件**：交互式 shell 中，光标在行尾时按右方向键，把当前行补成最近一条以它开头历史命令；只追加后缀、不改已输入前缀。要求 Bash 4.0+（低版本自动禁用）。`bashmaster autocomplete status` 查看状态，`bashmaster autocomplete test <前缀>` 预览补全结果（可写多个词，失败时会说明原因），`bashmaster autocomplete on` 在当前 shell 重新启用，`bashmaster autocomplete off` 在当前 shell 恢复右箭头的普通移动。
+- **banner 插件**：启动时先显示一行当前 `PS1`（含当前目录），下方以**小固定缩进**显示彩色大字 "BashMaster"（细线 figlet、大小写混合，不做绝对居中，避免窗口缩放时错位）；只作为启动输出打印，不修改 `PS1`；渲染逻辑可覆盖，为自定义显示打下基础。
+- **quickcmd 插件**：管理 1–10 条快捷命令，每条可附一条可选注释（显示在命令后）。新终端**默认不自动列出**（保持启动干净），需要时用 `bashmaster quickcmd startup on` 开启。`bmq` 打开交互菜单：**0 退出，1-10 在当前 shell 执行**；`bmq 3` 直接执行第 3 条；`bmq add ...` 等同 `bashmaster quickcmd add ...`。`--` 可省略；标签/命令/说明含制表符、换行或回车时会被拒绝并提示。**执行的是你保存的命令文本，请只添加可信命令。** 没有条目时 `bmq` 会给出添加示例。
+- **autocomplete 插件**：交互式 shell 中，光标在行尾时按右方向键，把当前行补成最近一条以它开头历史命令；只追加后缀、不改已输入前缀。要求 Bash 4.0+（低版本自动禁用）。`bashmaster autocomplete status` 查看状态，`bashmaster autocomplete test <前缀>` 预览补全结果（可写多个词，失败时会说明原因），`bashmaster autocomplete on` 在当前 shell 重新启用，`bashmaster autocomplete off` 在当前 shell 恢复右箭头的普通移动。可选实验性行内灰色提示：`bashmaster autocomplete ghost on`（默认关闭；输入时显示历史后缀，右方向键接受；可能闪烁/残影，窗口缩放后可按 `Ctrl-L` 刷新）。
 
 > 关闭补全要注意顺序：`bashmaster autocomplete off` 只影响当前 shell，`bashmaster disable autocomplete` 只影响新启动的 shell。若要在当前 shell 立即停用并持久关闭，先执行 `bashmaster autocomplete off`，再执行 `bashmaster disable autocomplete`；只做 `disable` 时当前 shell 仍然生效。
 >
@@ -38,7 +38,7 @@ bashmaster help
 # 查看插件
 bashmaster list
 
-# 快捷命令
+# 快捷命令：添加后输入 bmq 打开菜单（0 退出，1-10 执行）
 bashmaster quickcmd add "磁盘" -- "df -h" --comment "查看磁盘占用"
 bmq
 ```
@@ -46,8 +46,8 @@ bmq
 ## 常见问题
 
 - **输入 `bashmaster` / `bm` 提示找不到命令**：安装只改 `~/.bashrc`，当前 shell 需要先 `source ~/.bashrc` 或打开新终端。若使用登录 shell 且 `~/.bash_profile` 不引入 `~/.bashrc`，请在 `~/.bash_profile` 中加入 `. ~/.bashrc`。
-- **`bmq` 没有输出 / `quickcmd add` 没反应**：没有条目时按提示添加；`add` 的标签/命令/说明不能含换行、制表符或回车（数据文件一行一条），否则会明确报错。`bmq add ...` 与 `bashmaster quickcmd add ...` 等价。
-- **右方向键补全没反应 / `test` 失败**：需要 Bash 4.0+、光标在行尾，且历史中存在以当前输入为前缀的其他命令；多行历史命令会被跳过。先 `bashmaster autocomplete status`，再 `bashmaster autocomplete on` 重新绑定当前 shell；`test` 现在会说明失败原因。
+- **`bmq` / `quickcmd add`**：`bmq` 打开交互菜单（0 退出，1-10 执行）；`bmq 3` 直接执行第 3 条；`bmq add ...` 等同 `bashmaster quickcmd add ...`。`add` 的标签/命令/说明不能含换行、制表符或回车（数据文件一行一条）。**菜单执行的是你保存的命令文本，请只添加可信命令。**
+- **右方向键补全没反应 / `test` 失败**：需要 Bash 4.0+、光标在行尾，且历史中存在以当前输入为前缀的其他命令；多行历史命令会被跳过。先 `bashmaster autocomplete status`，再 `bashmaster autocomplete on` 重新绑定当前 shell；`test` 现在会说明失败原因。幽灵提示是实验性功能：`bashmaster autocomplete ghost on|off`，默认关闭，仅 emacs 模式；它按每个按键重绘，可能出现闪烁或缩放残影，按 `Ctrl-L` 可刷新；`ghost off` 会把这些按键恢复为 readline 默认绑定，可能覆盖你自己的自定义绑定。
 
 ## 插件开发（接口）
 
@@ -95,7 +95,7 @@ bm_banner_render() { printf '我的 Banner\n'; }
 | 3 | 世界可写文件：配置/插件权限为 666 时拒绝执行/写入 | `tests/test_safe.sh` | `test_safe_rejects_world_writable` |
 | 4 | 非交互零输出 / `BASHMASTER_DISABLE=1` 静默无副作用 | `tests/test_core.sh` | `test_non_interactive_silent`、`test_disable_silent` |
 | 5a | quickcmd 畸形字段：标签/命令/注释含制表符或换行时拒绝写入 | `tests/test_quickcmd.sh` | `test_quickcmd_rejects_malformed_fields` |
-| 5b | quickcmd 只显示、不执行：`$(...)` 等字面命令原样显示，绝不执行 | `tests/test_quickcmd.sh` | `test_quickcmd_never_executes` |
+| 5b | quickcmd 的 render/list 不执行：`$(...)` 等字面命令原样显示；只有 `bmq` 菜单/`run` 显式执行 | `tests/test_quickcmd.sh` | `test_quickcmd_never_executes`、`test_quickcmd_menu_and_run` |
 | 5c | autocomplete 历史文本含多行或控制字符（CR/ESC 等）时整条丢弃，避免污染终端显示 | `tests/test_autocomplete.sh` | `test_parse_drops_multiline_and_control` |
 | 5d | autocomplete 版本判定：Bash < 4 时判为不支持（按键绑定由 startup 的版本守卫保证） | `tests/test_autocomplete.sh` | `test_supported_version` |
 | 5e | autocomplete 非交互式 shell 静默：不绑定按键、不产生输出 | `tests/test_autocomplete.sh` | `test_startup_noninteractive_silent` |
@@ -106,7 +106,7 @@ bm_banner_render() { printf '我的 Banner\n'; }
 | 附 | 相对 `--dir` 规范化：`.bashrc` 写绝对路径；标记行指向别处时拒绝卸载清理 | `tests/test_install.sh` | `test_install_relative_dir_bashrc_is_absolute`、`test_uninstall_relative_dir_rejects_mismatch` |
 | 附 | 配置缺失自愈：CLI 重建默认配置而非静默失败 | `tests/test_core.sh` | `test_cli_recreates_missing_config` |
 
-全量测试：`bash tests/run.sh`（71/71 PASS）。安装/卸载测试在临时 `HOME` 下进行，从不触碰真实 `~/.bashrc`。
+全量测试：`bash tests/run.sh`（73/73 PASS）。安装/卸载测试在临时 `HOME` 下进行，从不触碰真实 `~/.bashrc`。
 
 ## 许可证
 

@@ -1,12 +1,13 @@
 # Tests for lib/config.sh
 
 test_config_load_safe() {
-    bm_config_register_keys BM_ENABLED_PLUGINS BANNER_ART_FILE QUICKCMD_STARTUP_SHOW
+    bm_config_register_keys BM_ENABLED_PLUGINS BANNER_ART_FILE QUICKCMD_STARTUP_SHOW AUTOCOMPLETE_GHOST
     bm_config_defaults
 
     assert_eq "$(bm_config_get BM_ENABLED_PLUGINS)" "banner quickcmd autocomplete" "defaults enable banner quickcmd autocomplete"
     assert_eq "$(bm_config_get BANNER_ART_FILE)" "" "defaults leave art file empty"
-    assert_eq "$(bm_config_get QUICKCMD_STARTUP_SHOW)" "1" "defaults show quickcmd at startup"
+    assert_eq "$(bm_config_get QUICKCMD_STARTUP_SHOW)" "0" "defaults keep quickcmd quiet at startup"
+    assert_eq "$(bm_config_get AUTOCOMPLETE_GHOST)" "0" "defaults keep ghost off"
 
     assert_exit_code 0 -- bm_config_is_allowed BANNER_ART_FILE
     assert_exit_code 1 -- bm_config_is_allowed EVIL_KEY

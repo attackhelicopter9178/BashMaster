@@ -155,6 +155,21 @@ test_quickcmd_rejects_carriage_return() {
     assert_eq "$(bm_quickcmd_render)" "" "carriage-return fields are not stored"
 }
 
+test_quickcmd_menu_and_run() {
+    local out
+    test_quickcmd_reset
+    assert_exit_code 0 -- bm_quickcmd_cli add A -- 'printf RAN'
+
+    out=$(bm_quickcmd_cli run 1 2>/dev/null)
+    assert_eq "$out" "RAN" "run executes the stored command"
+    assert_exit_code 1 -- bm_quickcmd_cli run 2 2>/dev/null
+    assert_exit_code 1 -- bm_quickcmd_cli run 99 2>/dev/null
+
+    out=$(printf '' | bm_quickcmd_cli menu 2>&1)
+    assert_contains "$out" "0. 退出" "menu lists the exit option"
+    assert_contains "$out" "1. A" "menu lists entries"
+}
+
 test_quickcmd_empty_hint() {
     test_quickcmd_reset
     local out
@@ -162,6 +177,8 @@ test_quickcmd_empty_hint() {
     assert_contains "$out" "还没有快捷命令" "show explains the empty state"
     out=$(bm_quickcmd_cli list 2>&1)
     assert_contains "$out" "quickcmd" "list explains the empty state"
+    out=$(bm_quickcmd_cli menu 2>&1)
+    assert_contains "$out" "还没有快捷命令" "menu explains the empty state"
     assert_eq "$(bm_quickcmd_render)" "" "render itself stays silent when empty"
     assert_exit_code 0 -- bm_quickcmd_cli help >/dev/null
 }
@@ -202,6 +219,10 @@ run_tests() {
 
     test_quickcmd_rejects_carriage_return
     bm_report_test "test_quickcmd_rejects_carriage_return" "$before"
+    before=$TEST_FAILURES
+
+    test_quickcmd_menu_and_run
+    bm_report_test "test_quickcmd_menu_and_run" "$before"
     before=$TEST_FAILURES
 
     test_quickcmd_empty_hint

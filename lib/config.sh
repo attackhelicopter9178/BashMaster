@@ -41,7 +41,8 @@ bm_config_register_keys() {
 bm_config_defaults() {
     printf -v BM_ENABLED_PLUGINS '%s' 'banner quickcmd autocomplete'
     printf -v BANNER_ART_FILE '%s' ''
-    printf -v QUICKCMD_STARTUP_SHOW '%s' '1'
+    printf -v QUICKCMD_STARTUP_SHOW '%s' '0'
+    printf -v AUTOCOMPLETE_GHOST '%s' '0'
 }
 
 # Read KEY=VALUE lines from <file>. Blank lines/comments and unknown keys are

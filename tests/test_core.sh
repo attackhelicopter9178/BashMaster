@@ -119,7 +119,7 @@ test_cli_recreates_missing_config() {
     assert_true test -f "$conf" "missing config is recreated"
     assert_contains "$(< "$conf")" 'BM_ENABLED_PLUGINS="banner quickcmd autocomplete"' \
         "rebuilt config uses defaults"
-    assert_contains "$(< "$conf")" 'QUICKCMD_STARTUP_SHOW="1"' \
+    assert_contains "$(< "$conf")" 'QUICKCMD_STARTUP_SHOW="0"' \
         "rebuilt config contains all registered keys"
 }
 

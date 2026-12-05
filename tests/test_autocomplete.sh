@@ -269,6 +269,21 @@ test_cli_on_noninteractive() {
         "on explains the interactive requirement"
 }
 
+test_cli_ghost_status() {
+    local out rc
+    AUTOCOMPLETE_GHOST=0
+    _BM_AG_ON=0
+    out=$(bm_autocomplete_cli ghost status); rc=$?
+    assert_eq "$rc" '0' "ghost status returns 0"
+    assert_contains "$out" "ghost: off" "ghost is off by default"
+
+    out=$(bm_autocomplete_cli ghost bogus 2>&1); rc=$?
+    assert_eq "$rc" '1' "unknown ghost action fails"
+    assert_contains "$out" "usage: ghost" "unknown ghost action prints usage"
+
+    assert_exit_code 1 -- _bm_autocomplete_ghost_enable
+}
+
 test_cli_off_rebinds() {
     local outfile="$BM_TEST_TMP/cli_off.out" out rc bindings still vbinds vi_probe=no
     bind -x '"\e[C": _bm_autocomplete_accept' 2>/dev/null || :
@@ -382,6 +397,10 @@ run_tests() {
 
     test_cli_on_noninteractive
     bm_report_test "test_cli_on_noninteractive" "$before"
+    before=$TEST_FAILURES
+
+    test_cli_ghost_status
+    bm_report_test "test_cli_ghost_status" "$before"
     before=$TEST_FAILURES
 
     test_cli_off_rebinds
