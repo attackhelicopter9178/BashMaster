@@ -47,24 +47,54 @@ bm_plugin_init_all
 [[ -z ${BM_CONFIG_FILE:-} ]] || bm_config_load "$BM_CONFIG_FILE" || return 0
 bm_plugin_startup_all
 
-bashmaster() { bm_cli_dispatch "$@"; }
-bm() { bashmaster "$@"; }
-bmq() {
-    if _bm_is_enabled quickcmd; then
-        # Bare `bmq` opens the menu (0 exits, 1-10 runs a slot). A numeric
-        # argument runs that slot directly; any other argument is forwarded,
-        # so `bmq add ...` / `bmq list` keep working.
-        if (($# == 0)); then
-            bashmaster quickcmd menu
-        elif [[ $1 == 0 ]]; then
-            return 0
-        elif [[ $1 =~ ^[0-9]+$ ]]; then
-            bashmaster quickcmd run "$1"
-        else
-            bashmaster quickcmd "$@"
-        fi
-    else
-        printf 'bashmaster: quickcmd is not enabled\n' >&2
-        return 1
-    fi
+# Never hijack a name the user already uses. Functions, aliases, builtins and
+# PATH commands all count; keep the user's definition and say what was skipped.
+# A shortcut this shell already owns is redefined silently on re-source.
+_bm_shortcut_free() {
+    local name=$1 flag kind=''
+    case $name in
+        bashmaster) flag=_BM_OWNED_BASHMASTER ;;
+        bm) flag=_BM_OWNED_BM ;;
+        bmq) flag=_BM_OWNED_BMQ ;;
+        *) return 1 ;;
+    esac
+    [[ ${!flag:-0} == 1 ]] && return 0
+    kind=$(type -t "$name" 2>/dev/null) || kind=''
+    [[ -n $kind ]] || return 0
+    printf 'bashmaster: 跳过短命令 %s（已有同名 %s）\n' "$name" "$kind" >&2
+    return 1
 }
+
+# Each shortcut calls the dispatcher directly, so a conflict on one of them
+# does not disable the others.
+if _bm_shortcut_free bashmaster; then
+    bashmaster() { bm_cli_dispatch "$@"; }
+    _BM_OWNED_BASHMASTER=1
+fi
+if _bm_shortcut_free bm; then
+    bm() { bm_cli_dispatch "$@"; }
+    _BM_OWNED_BM=1
+fi
+if _bm_shortcut_free bmq; then
+    bmq() {
+        if _bm_is_enabled quickcmd; then
+            # Bare `bmq` opens the menu (0 exits, 1-10 runs a slot). A numeric
+            # argument runs that slot directly; any other argument is
+            # forwarded, so `bmq add ...` / `bmq list` keep working.
+            if (($# == 0)); then
+                bm_cli_dispatch quickcmd menu
+            elif [[ $1 == 0 ]]; then
+                return 0
+            elif [[ $1 =~ ^[0-9]+$ ]]; then
+                bm_cli_dispatch quickcmd run "$1"
+            else
+                bm_cli_dispatch quickcmd "$@"
+            fi
+        else
+            printf 'bashmaster: quickcmd is not enabled\n' >&2
+            return 1
+        fi
+    }
+    _BM_OWNED_BMQ=1
+fi
+unset -f _bm_shortcut_free 2>/dev/null || :

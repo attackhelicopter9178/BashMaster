@@ -104,6 +104,11 @@ bm_autocomplete_startup() {
     bind -m vi-insert -x '"\eOC": _bm_autocomplete_accept' 2>/dev/null || :
     if [[ ${AUTOCOMPLETE_GHOST:-0} == 1 ]]; then
         _bm_autocomplete_ghost_enable || :
+    elif (( _BM_AG_ON )); then
+        # Config was turned off while this shell still had the ghost bindings
+        # (for example after another terminal ran `ghost off`). Re-sourcing
+        # .bashrc must remove them instead of leaving a ghost that still paints.
+        _bm_autocomplete_ghost_disable
     fi
     return 0
 }
@@ -145,7 +150,7 @@ _bm_autocomplete_accept() {
 # short-lived helper job per keystroke and can flicker or leave artifacts
 # (especially on resize). It is disabled by default and only enabled with
 # `bashmaster autocomplete ghost on` (AUTOCOMPLETE_GHOST=1).
-_BM_AG_ON=0
+_BM_AG_ON=${_BM_AG_ON:-0}
 _BM_AG_GHOST=''
 
 _bm_autocomplete_ghost_clear() {
@@ -159,6 +164,7 @@ _bm_autocomplete_ghost_clear() {
 
 _bm_autocomplete_ghost_paint() {
     local suffix=${1-}
+    (( _BM_AG_ON )) || return 0
     [[ -n $suffix ]] || return 0
     _BM_AG_GHOST=$suffix
     # Launch the helper from a throwaway subshell: the parent shell then never
@@ -175,6 +181,7 @@ _bm_autocomplete_ghost_paint() {
 
 _bm_autocomplete_ghost_update() {
     local line=${READLINE_LINE-} point=${READLINE_POINT-0} cand suffix
+    (( _BM_AG_ON )) || return 0
     # Only suggest at end-of-line; if the cursor moved, drop tracking without
     # clearing (clearing there could delete the user's text).
     if (( point != ${#line} )); then
@@ -201,6 +208,10 @@ _bm_autocomplete_ghost_insert() {
 
 _bm_autocomplete_ghost_accept() {
     local line=${READLINE_LINE-} point=${READLINE_POINT-0} suffix=$_BM_AG_GHOST
+    if (( ! _BM_AG_ON )); then
+        _bm_autocomplete_accept
+        return 0
+    fi
     if (( point < ${#line} )); then
         READLINE_POINT=$((point + 1))
         return 0
@@ -267,6 +278,9 @@ _bm_autocomplete_ghost_enable() {
     bind -x '"\eOC": _bm_autocomplete_ghost_accept'
     bind -x '"\e[F": _bm_autocomplete_ghost_accept'
     bind -x '"\eOF": _bm_autocomplete_ghost_accept'
+    # Linux console / rxvt send these sequences for End instead of \e[F.
+    bind -x '"\e[4~": _bm_autocomplete_ghost_accept'
+    bind -x '"\e[8~": _bm_autocomplete_ghost_accept'
     bind -x '"\C-?": _bm_autocomplete_ghost_backspace'
     bind -x '"\C-h": _bm_autocomplete_ghost_backspace'
     bind -x '"\C-u": _bm_autocomplete_ghost_kill_line'
@@ -294,6 +308,8 @@ _bm_autocomplete_ghost_disable() {
     bind '"\eOC": forward-char'
     bind '"\e[F": end-of-line'
     bind '"\eOF": end-of-line'
+    bind '"\e[4~": end-of-line'
+    bind '"\e[8~": end-of-line'
     bind '"\C-?": backward-delete-char'
     bind '"\C-h": backward-delete-char'
     bind '"\C-u": unix-line-discard'

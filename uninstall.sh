@@ -89,24 +89,31 @@ _bm_bashrc_path() {
 }
 
 _bm_rewrite_bashrc() {
-    local real dir tmp line mode
+    local real dir tmpdir tmp line mode attempt=0
     real=$(_bm_bashrc_path) || return 1
     [[ -f $real ]] || return 0
     dir=${real%/*}
     [[ $dir == "$real" ]] && dir=.
-    tmp="$dir/.bashrc.bm.$$"
-    rm -f -- "$tmp" || return 1
+    while (( attempt < 10 )); do
+        attempt=$((attempt + 1))
+        tmpdir="$dir/.bashrc.bm.$$.$RANDOM"
+        ( umask 077; mkdir -- "$tmpdir" ) 2>/dev/null && break
+        tmpdir=''
+    done
+    [[ -n $tmpdir ]] || return 1
+    tmp="$tmpdir/data"
     mode=$(stat -c %a "$real" 2>/dev/null) ||
         mode=$(stat -f %Lp "$real" 2>/dev/null) || mode=''
-    ( umask 077; : > "$tmp" ) || return 1
+    ( umask 077; : > "$tmp" ) || { rm -rf -- "$tmpdir"; return 1; }
     while IFS= read -r line || [[ -n $line ]]; do
         [[ $line == *"$BM_MARKER"* ]] && continue
-        printf '%s\n' "$line" >> "$tmp" || { rm -f -- "$tmp"; return 1; }
-    done < "$real" || { rm -f -- "$tmp"; return 1; }
+        printf '%s\n' "$line" >> "$tmp" || { rm -rf -- "$tmpdir"; return 1; }
+    done < "$real" || { rm -rf -- "$tmpdir"; return 1; }
     if [[ -n $mode ]]; then
-        chmod "$mode" "$tmp" || { rm -f -- "$tmp"; return 1; }
+        chmod "$mode" "$tmp" || { rm -rf -- "$tmpdir"; return 1; }
     fi
-    mv -f -- "$tmp" "$real" || { rm -f -- "$tmp"; return 1; }
+    mv -f -- "$tmp" "$real" || { rm -rf -- "$tmpdir"; return 1; }
+    rmdir -- "$tmpdir" 2>/dev/null || :
 }
 
 # Relative --dir is ambiguous once the CWD changes. Canonicalise both sides
@@ -146,7 +153,7 @@ fi
 
 # Only an interactive terminal needs confirmation; scripts/pipelines do not.
 if [[ -t 0 && -t 1 ]] && (( YES == 0 )); then
-    printf 'Remove BashMaster from %s (including plugins/user/ and cache/)? [y/N] ' "$DIR" >&2
+    printf 'Remove BashMaster from %s (including plugins/user/)? [y/N] ' "$DIR" >&2
     IFS= read -r _bm_answer || _bm_answer=''
     case $_bm_answer in
         y|Y|yes|YES) ;;

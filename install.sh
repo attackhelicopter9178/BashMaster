@@ -72,7 +72,7 @@ fi
 
 # Copy the tool. plugins/user/ is intentionally skipped so upgrades keep
 # user-written plugins; config/bm.conf is likewise created only once.
-mkdir -p -- "$DIR/lib" "$DIR/plugins/user" "$DIR/config/art" "$DIR/cache" ||
+mkdir -p -- "$DIR/lib" "$DIR/plugins/user" "$DIR/config/art" ||
     _bm_die "cannot create directories under $DIR"
 
 # A relative --dir is interpreted against the installer's CWD, but .bashrc is
@@ -89,6 +89,16 @@ for _bm_plugin in "$SRC_DIR"/plugins/*.sh; do
     [[ -f $_bm_plugin ]] || continue
     cp -R -- "$_bm_plugin" "$DIR/plugins/" || _bm_die 'cannot copy plugins/'
 done
+
+# Warn at install time about PATH-level collisions. Interactive functions and
+# aliases cannot be seen from this script; bashmaster.sh checks those at shell
+# startup and skips the conflicting shortcut there.
+for _bm_short in bashmaster bm bmq; do
+    _bm_kind=$(type -t "$_bm_short" 2>/dev/null) || _bm_kind=''
+    [[ -z $_bm_kind ]] || printf 'install.sh: 警告: %s 已是 %s；shell 启动时会保留它并跳过同名短命令\n' \
+        "$_bm_short" "$_bm_kind" >&2
+done
+
 if [[ ! -f $DIR/config/bm.conf ]]; then
     ( umask 077; printf '%s\n' \
         'BM_ENABLED_PLUGINS="banner quickcmd autocomplete"' \
@@ -125,32 +135,39 @@ _bm_bashrc_path() {
 # original permission bits are restored only after writing, just before mv:
 # restoring 0400 earlier would block the subsequent appends to the temp file.
 _bm_rewrite_bashrc() {
-    local add=${1:-} real dir tmp line mode
+    local add=${1:-} real dir tmpdir tmp line mode attempt=0
     real=$(_bm_bashrc_path) || return 1
     dir=${real%/*}
     [[ $dir == "$real" ]] && dir=.
     [[ -d $dir ]] || mkdir -p -- "$dir" || return 1
-    tmp="$dir/.bashrc.bm.$$"
-    rm -f -- "$tmp" || return 1
+    while (( attempt < 10 )); do
+        attempt=$((attempt + 1))
+        tmpdir="$dir/.bashrc.bm.$$.$RANDOM"
+        ( umask 077; mkdir -- "$tmpdir" ) 2>/dev/null && break
+        tmpdir=''
+    done
+    [[ -n $tmpdir ]] || return 1
+    tmp="$tmpdir/data"
     mode=''
     if [[ -f $real ]]; then
         mode=$(stat -c %a "$real" 2>/dev/null) ||
             mode=$(stat -f %Lp "$real" 2>/dev/null) || mode=''
     fi
-    ( umask 077; : > "$tmp" ) || return 1
+    ( umask 077; : > "$tmp" ) || { rm -rf -- "$tmpdir"; return 1; }
     if [[ -f $real ]]; then
         while IFS= read -r line || [[ -n $line ]]; do
             [[ $line == *"$BM_MARKER"* ]] && continue
-            printf '%s\n' "$line" >> "$tmp" || { rm -f -- "$tmp"; return 1; }
-        done < "$real" || { rm -f -- "$tmp"; return 1; }
+            printf '%s\n' "$line" >> "$tmp" || { rm -rf -- "$tmpdir"; return 1; }
+        done < "$real" || { rm -rf -- "$tmpdir"; return 1; }
     fi
     if [[ -n $add ]]; then
-        printf '%s\n' "$add" >> "$tmp" || { rm -f -- "$tmp"; return 1; }
+        printf '%s\n' "$add" >> "$tmp" || { rm -rf -- "$tmpdir"; return 1; }
     fi
     if [[ -n $mode ]]; then
-        chmod "$mode" "$tmp" || { rm -f -- "$tmp"; return 1; }
+        chmod "$mode" "$tmp" || { rm -rf -- "$tmpdir"; return 1; }
     fi
-    mv -f -- "$tmp" "$real" || { rm -f -- "$tmp"; return 1; }
+    mv -f -- "$tmp" "$real" || { rm -rf -- "$tmpdir"; return 1; }
+    rmdir -- "$tmpdir" 2>/dev/null || :
 }
 
 _bm_rewrite_bashrc ". \"$DIR/bashmaster.sh\" $BM_MARKER" ||

@@ -49,15 +49,18 @@ test_banner_set_art() {
     assert_contains "$(bm_banner_render)" "CUSTOM ART" "render prefers the configured art file"
 }
 
-test_banner_set_art_rejects_outside_path() {
-    local outside_dir="$BM_TEST_TMP/../bashmaster-outside-$$" before after
+test_banner_set_art_accepts_external_file() {
+    local outside_dir="$BM_TEST_TMP/../bashmaster-outside-$$" after before
     mkdir -p "$outside_dir"
-    printf 'secret\n' > "$outside_dir/secret.txt"
+    printf 'EXTERNAL ART\n' | bm_write_file "$outside_dir/art.txt"
 
     before=$(bm_config_get BANNER_ART_FILE)
-    assert_exit_code 1 -- bm_banner_cli set-art "$outside_dir/secret.txt"
+    assert_exit_code 0 -- bm_banner_cli set-art "$outside_dir/art.txt"
     after=$(bm_config_get BANNER_ART_FILE)
-    assert_eq "$after" "$before" "outside path leaves the config unchanged"
+    assert_contains "$after" "config/art/" "external art is stored under config/art/"
+    assert_eq "$(< "$BM_BM_DIR/$after")" "EXTERNAL ART" "external art content is copied"
+    assert_contains "$(bm_banner_render)" "EXTERNAL ART" "external art is rendered"
+    assert_true test "$after" != "$before" "external art updates the config"
 
     rm -rf -- "$outside_dir"
 }
@@ -112,8 +115,8 @@ run_tests() {
     bm_report_test "test_banner_set_art" "$before"
     before=$TEST_FAILURES
 
-    test_banner_set_art_rejects_outside_path
-    bm_report_test "test_banner_set_art_rejects_outside_path" "$before"
+    test_banner_set_art_accepts_external_file
+    bm_report_test "test_banner_set_art_accepts_external_file" "$before"
     before=$TEST_FAILURES
 
     test_banner_set_art_rejects_world_writable

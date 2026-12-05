@@ -157,6 +157,44 @@ test_plugin_init_reloads_keys_from_config() {
     assert_eq "$out" "hello" "plugin key takes effect after its init registers it"
 }
 
+test_shortcut_name_conflict() {
+    local out bindir
+    # An existing shell function must survive; a warning names the shortcut.
+    out=$(bash --norc -i -c '
+        bm() { printf USER_BM; }
+        bmq() { printf USER_BMQ; }
+        . "$BM_TEST_TMP/bashmaster.sh" >/dev/null
+        printf "BM=%s BMQ=%s BASHMASTER=%s\n" "$(bm)" "$(bmq)" "$(type -t bashmaster)"
+    ' 2>&1)
+    assert_contains "$out" "BM=USER_BM BMQ=USER_BMQ BASHMASTER=function" \
+        "existing functions are kept while other shortcuts still work"
+    assert_contains "$out" "跳过短命令 bm" "conflicting bm is reported"
+    assert_contains "$out" "跳过短命令 bmq" "conflicting bmq is reported"
+
+    # The same guard applies to a PATH command of the same name.
+    bindir="$BM_TEST_TMP/bin"
+    mkdir -p "$bindir"
+    printf '#!/bin/sh\nprintf USER_BM_PATH\n' > "$bindir/bm"
+    chmod +x "$bindir/bm"
+    out=$(PATH="$bindir:$PATH" bash --norc -i -c '
+        . "$BM_TEST_TMP/bashmaster.sh" >/dev/null
+        printf "BM=%s\n" "$(bm)"
+    ' 2>&1)
+    assert_contains "$out" "BM=USER_BM_PATH" "existing PATH command is kept"
+    assert_contains "$out" "跳过短命令 bm" "conflicting PATH command is reported"
+}
+
+test_shortcut_resource_is_quiet() {
+    local out
+    out=$(bash --norc -i -c '
+        . "$BM_TEST_TMP/bashmaster.sh" >/dev/null
+        . "$BM_TEST_TMP/bashmaster.sh" >/dev/null
+    ' 2>&1)
+    case $out in
+        *跳过短命令*) bm_assert_fail "re-sourcing warns about owned shortcuts" "$out" ;;
+    esac
+}
+
 run_tests() {
     local before=$TEST_FAILURES
     printf '== test_core.sh ==\n'
@@ -201,4 +239,12 @@ run_tests() {
 
     test_plugin_init_reloads_keys_from_config
     bm_report_test "test_plugin_init_reloads_keys_from_config" "$before"
+    before=$TEST_FAILURES
+
+    test_shortcut_name_conflict
+    bm_report_test "test_shortcut_name_conflict" "$before"
+    before=$TEST_FAILURES
+
+    test_shortcut_resource_is_quiet
+    bm_report_test "test_shortcut_resource_is_quiet" "$before"
 }

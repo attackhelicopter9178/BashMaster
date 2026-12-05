@@ -19,7 +19,7 @@
 - 在 Bash 3.2 等不支持的环境下安全降级：不绑定、不报错、不影响其他功能。
 
 **非目标**
-- 默认不做实时"灰字建议"（fish 风格）；Bash 没有原生的行内建议钩子。2026-12-05 增加**可选实验性 ghost 模式**（`bashmaster autocomplete ghost on`）：绑定可打印键，用短命子 shell 在 readline 重绘后绘制灰色后缀；默认关闭，可能有闪烁/残影，详见主设计 §10。
+- 默认不做实时"灰字建议"（fish 风格）；Bash 没有原生的行内建议钩子。2026-12-05 按用户明确要求增加**可选实验性 ghost 模式**（`bashmaster autocomplete ghost on`）：绑定可打印键，每个按键后起一个短命后台子 shell（含 `sleep`）在 readline 重绘后绘制灰色后缀；默认关闭，可能有闪烁/残影，详见主设计 §10。
 - 不替换或干扰原有的 TAB 补全。
 - 不做多候选循环切换（v1 取最近一条）。
 - 不修改、不执行历史命令内容，只把它作为文本显示。
@@ -33,11 +33,11 @@
 
 ## 3. 约束
 
-- 纯 Bash，无运行时外部依赖。
+- 默认补全路径纯 Bash、无运行时外部依赖；按用户要求实现的 ghost 模式会起短命后台子 shell 并调用外部 `sleep`，默认关闭。
 - 本插件要求 **Bash 4.0+**（`bind -x` 与 `READLINE_LINE`/`READLINE_POINT` 从 4.0 才有）。基座其余代码仍保持 3.2 兼容；插件在 `BASH_VERSINFO < 4` 时自动禁用。
 - 只在交互式 shell（`[[ $- == *i* ]]`）且启用时绑定按键。
 - 历史来源用 `( unset HISTTIMEFORMAT; history 1000 )`，取其内存历史（含当前会话）。每条以行首编号（`%5d` 后跟两个空格）界定，扫描上限 1000 条以控制启动按键时的开销。
-- 不写任何新文件；不联网；无后台进程。
+- 不写任何新文件；不联网；默认路径无后台进程（ghost 模式按用户要求使用短命后台子 shell）。
 
 ## 4. 方案选择
 
@@ -65,7 +65,7 @@ _bm_autocomplete_candidates          # 输出 history 历史候选（剥行号�
 _bm_autocomplete_accept              # bind -x 入口：改 READLINE_LINE/POINT
 bm_autocomplete_init                 # 可选：无配置键时为空
 bm_autocomplete_startup              # 交互式：支持则绑定右箭头
-bm_autocomplete_cli <sub>            # status / test <prefix>
+bm_autocomplete_cli <sub>            # status / test <prefix> / on / off / ghost on|off|status
 ```
 
 ### 5.1 绑定
@@ -84,8 +84,9 @@ line=${READLINE_LINE-}; point=${READLINE_POINT-0}
 若 line 含换行 → 直接返回（只在多行行尾禁止补全）
 若 line 为空 → 返回
 match=$(_bm_autocomplete_candidates | _bm_autocomplete_pick "$line") 或空 → 返回
-READLINE_LINE=$match
-READLINE_POINT=${#match}
+只追加缺失后缀：line="${line}${match:${#line}}"（已输入前缀逐字节不变）
+READLINE_LINE=$line
+READLINE_POINT=${#line}
 始终 return 0（避免 set -e 中断用户 shell）
 ```
 
@@ -120,7 +121,9 @@ READLINE_POINT=${#match}
 
 - `status`：打印是否支持（Bash 版本）、当前 shell 是否已绑定、默认启用状态。仅插件启用时可用；禁用时用 `bashmaster list` 查看。
 - `test <prefix>`：用**当前 shell 的实时历史**（经 `bashmaster` 函数调用时 `history` 可见本 shell 历史）打印将补全成的整行；无匹配则返回 1。直连脚本（直接执行 `bashmaster.sh`）看不到交互式历史，此时结果可能为空。
+- `on`：在当前 shell 重新绑定行尾右方向键，并校验绑定是否生效。
 - `off`：在当前 shell 把右箭头恢复为 `forward-char`（`\e[C` 与 `\eOC`，含 emacs 与 vi-insert 模式），立即生效；持久关闭用 `bashmaster disable autocomplete`（仅对下一个 shell 生效）。要在当前 shell 立即停用并持久关闭，先 `off` 再 `disable`。
+- `ghost on|off|status`：按用户要求的可选实验性行内灰字提示，默认关闭。开启时绑定可打印键与接受键（右方向键 `\e[C`/`\eOC`，End `\e[F`/`\eOF`/`\e[4~`/`\e[8~`）；关闭时恢复这些键的 readline 默认绑定，且重新 `source ~/.bashrc` 不会让已关闭的 ghost 复活。
 
 不改动 `lib/core.sh` 的分派逻辑：插件被禁用时其 CLI 不参与分派，这是既有约定。
 
@@ -143,7 +146,7 @@ READLINE_POINT=${#match}
 - 多行条目被整条丢弃；含 `\r`/ESC 的条目被丢弃。
 - `_bm_autocomplete_supported`：major=3 返回 1，major=4/5 返回 0。
 
-集成（可选，pty 脚本）：交互式 shell 输入 `git pu` + 右键 + 回车，验证得到 `git push origin main`；非交互 shell 无绑定。
+集成（PTY，`tests/test_accept_keys.py`）：交互式 shell 输入 `git pu`，验证行内灰字、四个接受键（`\e[C`/`\eOC`/`\e[F`/`\eOF` 及 `\e[4~`/`\e[8~`）、回车执行、无匹配时右箭头 no-op、行中右箭头不接受，以及外部关闭 ghost 后重新 `source ~/.bashrc` 不再绑定。
 
 回归：除把默认启用列表改为 `banner quickcmd autocomplete` 需要更新的两处断言（`tests/test_config.sh`、`tests/test_install.sh`）外，不改变现有 48 个测试。
 

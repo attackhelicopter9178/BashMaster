@@ -40,6 +40,32 @@ test_write_file_is_atomic() {
     assert_exit_code 0 -- bm_assert_private_file "$dest"
 }
 
+test_write_file_ignores_temp_symlink() {
+    local dest="$BM_TEST_TMP/data/symlink.conf"
+    local victim="$BM_TEST_TMP/data/victim"
+    mkdir -p "$BM_TEST_TMP/data"
+    printf 'SAFE\n' > "$victim"
+    # The old implementation used ${dest}.tmp.$$ for a plain cat redirect.
+    ln -s "$victim" "${dest}.tmp.$$"
+
+    printf 'NEW\n' | bm_write_file "$dest"
+
+    assert_eq "$(< "$victim")" "SAFE" "pre-created temp symlink is not followed"
+    assert_eq "$(< "$dest")" "NEW" "destination receives the content"
+    assert_true test ! -L "$dest" "destination is a regular file"
+    assert_exit_code 0 -- bm_assert_private_file "$dest"
+
+    # Remove the attacker's old-style link, then assert our own temp dirs are
+    # cleaned up.
+    rm -f -- "${dest}.tmp.$$"
+    local f
+    for f in "${dest}".tmp.*; do
+        if [[ -e $f || -L $f ]]; then
+            bm_assert_fail "temp dir cleanup" "$f"
+        fi
+    done
+}
+
 test_lock_acquire_success() {
     local lock="$BM_TEST_TMP/locks/own.lock"
     mkdir -p "$BM_TEST_TMP/locks"
@@ -106,6 +132,10 @@ run_tests() {
 
     test_write_file_is_atomic
     bm_report_test "test_write_file_is_atomic" "$before"
+    before=$TEST_FAILURES
+
+    test_write_file_ignores_temp_symlink
+    bm_report_test "test_write_file_ignores_temp_symlink" "$before"
     before=$TEST_FAILURES
 
     test_lock_acquire_success

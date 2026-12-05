@@ -81,10 +81,13 @@ bm_banner_startup() {
 }
 
 _bm_banner_set_art() {
-    local src=${1:-} root=${BM_BM_DIR:-} name dest artdir line tmp rc status=0
+    local src=${1:-} root=${BM_BM_DIR:-} name dest artdir line tmp tmpdir rc status=0 attempt=0
     [[ -n $src && -n $root ]] || return 1
+    # The source may live outside the install tree, but it must be a real,
+    # owned, non-world-writable regular file. Copying goes through a private
+    # staging directory inside the install tree; only the resulting config/art
+    # path is ever used at render time (and that path is still guarded).
     [[ -f $src && ! -L $src ]] || return 1
-    bm_safe_contains "$root" "$src" || return 1
     bm_assert_private_file "$src" || return 1
 
     name=${src##*/}
@@ -94,11 +97,18 @@ _bm_banner_set_art() {
     artdir="$root/config/art"
     ( umask 077; mkdir -p -- "$artdir" ) || return 1
     dest="$artdir/$name"
-    # Copy through a private staging file so a read error (which a pipeline
-    # would mask by only checking bm_write_file) cannot yield truncated art.
-    tmp="$dest.copy.$$"
-    rm -f -- "$tmp" || return 1
-    ( umask 077; : > "$tmp" ) || return 1
+    # Copy through a private staging directory so a read error (which a
+    # pipeline would mask by only checking bm_write_file) cannot yield
+    # truncated art, and a pre-created temp symlink cannot redirect the write.
+    while (( attempt < 10 )); do
+        attempt=$((attempt + 1))
+        tmpdir="$artdir/.copy.$$.$RANDOM"
+        ( umask 077; mkdir -- "$tmpdir" ) 2>/dev/null && break
+        tmpdir=''
+    done
+    [[ -n $tmpdir ]] || return 1
+    tmp="$tmpdir/data"
+    ( umask 077; : > "$tmp" ) || { rm -rf -- "$tmpdir"; return 1; }
     while :; do
         IFS= read -r line
         rc=$?
@@ -110,7 +120,7 @@ _bm_banner_set_art() {
     if (( status == 0 )); then
         bm_write_file "$dest" < "$tmp" || status=1
     fi
-    rm -f -- "$tmp"
+    rm -rf -- "$tmpdir"
     (( status == 0 )) || return 1
 
     bm_config_set BANNER_ART_FILE "config/art/$name"

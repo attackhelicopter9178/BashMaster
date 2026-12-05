@@ -49,19 +49,29 @@ bm_assert_private_file() {
     return 0
 }
 
-# Read stdin into <dest>.tmp.$$ then atomically mv into place, mode 0600.
+# Read stdin into a private temp directory, then atomically move the file into
+# place. A directory (created with mkdir, mode 0700) is used instead of a
+# predictable temp file so a pre-created symlink cannot redirect the write.
 bm_write_file() {
-    local dest=$1 tmp
+    local dest=$1 dir='' attempt=0
     [[ -n "$dest" ]] || return 1
-    tmp="${dest}.tmp.$$"
-    (
-        umask 077
-        if cat > "$tmp" && mv -f -- "$tmp" "$dest"; then
-            exit 0
+    while (( attempt < 10 )); do
+        attempt=$((attempt + 1))
+        dir="${dest}.tmp.$$.$RANDOM"
+        if ( umask 077; mkdir -- "$dir" ) 2>/dev/null; then
+            break
         fi
-        rm -f -- "$tmp"
-        exit 1
-    )
+        dir=''
+    done
+    [[ -n $dir ]] || return 1
+    if ( umask 077; cat > "$dir/data" ); then
+        if mv -f -- "$dir/data" "$dest"; then
+            rmdir -- "$dir" 2>/dev/null || :
+            return 0
+        fi
+    fi
+    rm -rf -- "$dir"
+    return 1
 }
 
 # Lock directory is <lockfile>.d, holding a file with the owner's pid.

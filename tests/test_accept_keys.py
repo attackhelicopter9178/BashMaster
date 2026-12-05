@@ -225,6 +225,8 @@ def run_cases(home):
             ("right-app", "\x1bOC", "echo ACCEPT_APP", "echo ACCEPT_AP", "P", "ACCEPT_APP"),
             ("end", "\x1b[F", "echo ACCEPT_END", "echo ACCEPT_EN", "D", "ACCEPT_END"),
             ("end-app", "\x1bOF", "echo ACCEPT_ENDAPP", "echo ACCEPT_ENDAP", "P", "ACCEPT_ENDAPP"),
+            ("end-csi4", "\x1b[4~", "echo ACCEPT_CSI4", "echo ACCEPT_CSI", "4", "ACCEPT_CSI4"),
+            ("end-csi8", "\x1b[8~", "echo ACCEPT_CSI8", "echo ACCEPT_CSI", "8", "ACCEPT_CSI8"),
         ]
         for name, key, full, prefix, suffix, outword in cases:
             send("history -s %r\n" % full)
@@ -266,6 +268,42 @@ def run_cases(home):
         pump(0.4)
         line = plain(scr.last_marked()).strip()
         check("mid-line right-arrow does not accept", line.endswith("echo ACCEPT_MI"), line)
+        send("\x03")
+        pump(0.2)
+
+        # Regression: turning ghost off from another process and re-sourcing
+        # .bashrc must remove the already-installed ghost bindings. Before the
+        # fix, _BM_AG_ON was reset to 0 on reload, startup never disabled the
+        # stale bindings, and the ghost kept painting while status said off.
+        cli = os.path.join(home, ".bashmaster", "bashmaster.sh")
+        subprocess.run(
+            ["bash", cli, "autocomplete", "ghost", "off"],
+            env=dict(os.environ, HOME=home),
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        send("source ~/.bashrc\n")
+        pump(0.8)
+        send("printf 'AGK=%s\\n' \"$(bind -X | grep -c _bm_ag_k)\"\n")
+        pump(0.6)
+        check(
+            "ghost off after reload removes bindings",
+            "AGK=0" in scr.text(),
+            scr.text()[-200:],
+        )
+        send("history -s 'git push origin main'\n")
+        pump(0.35)
+        send("git pu")
+        pump(0.9)
+        line = scr.last_marked()
+        check(
+            "ghost off after reload paints nothing",
+            "⟦" not in line and line.strip().endswith("git pu"),
+            line,
+        )
+        send("\x15")
+        pump(0.3)
         send("\x03")
         pump(0.2)
     finally:

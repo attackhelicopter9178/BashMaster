@@ -91,7 +91,7 @@ test_install_idempotent() {
         $'BM_ENABLED_PLUGINS="banner"\nBANNER_ART_FILE=""\nQUICKCMD_STARTUP_SHOW=0' \
         "existing config is not overwritten"
     assert_true test -d "$BM_INSTALL_DIR/config/art" "config/art/ exists"
-    assert_true test -d "$BM_INSTALL_DIR/cache" "cache/ exists"
+    assert_true test ! -e "$BM_INSTALL_DIR/cache" "unused cache/ is not created"
     assert_eq "$(_bm_install_marker_count "$BM_INSTALL_BASHRC")" "1" \
         "reinstall keeps a single marked line"
 }
@@ -101,7 +101,7 @@ test_uninstall_no_residue() {
     printf '# keep me\n' > "$BM_INSTALL_BASHRC"
     assert_exit_code 0 -- _bm_install_run --dir "$BM_INSTALL_DIR"
 
-    printf 'state\n' > "$BM_INSTALL_DIR/cache/state"
+    printf 'state\n' > "$BM_INSTALL_DIR/config/art/state.txt"
     printf 'art\n' > "$BM_INSTALL_DIR/config/art/mine.txt"
     printf 'BM_PLUGIN_NAME="mine"\n' > "$BM_INSTALL_DIR/plugins/user/mine.sh"
 
