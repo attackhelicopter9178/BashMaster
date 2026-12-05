@@ -3,7 +3,7 @@
 # BM_VERSION is defined here and nowhere else.
 # Dual mode: sourced by .bashrc (interactive startup) or executed directly (CLI).
 
-BM_VERSION="0.1.0"
+BM_VERSION="0.1.1"
 
 # Physical install directory, resolved with pure Bash (no dirname/readlink).
 _bm_entry=${BASH_SOURCE[0]}

@@ -220,7 +220,7 @@ test_install_relative_dir_bashrc_is_absolute() {
 
     out=$(cd "$BM_INSTALL_HOME" && HOME="$BM_INSTALL_HOME" bash --norc -i -c \
         '. "$HOME/.bashrc" >/dev/null 2>&1; bashmaster version' 2>/dev/null)
-    assert_eq "$out" "0.1.0" "CLI works after sourcing .bashrc from another CWD"
+    assert_eq "$out" "0.1.1" "CLI works after sourcing .bashrc from another CWD"
 }
 
 test_uninstall_relative_dir_rejects_mismatch() {
