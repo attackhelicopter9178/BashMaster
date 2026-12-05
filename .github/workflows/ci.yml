@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versions
+        run: |
+          bash --version | head -1
+          python3 --version
+
+      - name: Base test suite
+        run: bash tests/run.sh
+
+      - name: Ghost accept-key end-to-end
+        run: python3 tests/test_accept_keys.py

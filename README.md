@@ -1,8 +1,12 @@
 # BashMaster
 
+[![CI](https://github.com/attackhelicopter9178/BashMaster/actions/workflows/ci.yml/badge.svg)](https://github.com/attackhelicopter9178/BashMaster/actions/workflows/ci.yml)
+
 BashMaster 是一个 Bash 插件基座：用一个统一入口加载、管理、使用插件，并向插件开发者提供稳定的接口。它自带三个内置插件——终端美化（banner）、快捷命令（quickcmd）与历史补全（autocomplete）。
 
 > 当前状态：功能已完整实现并通过全量测试（73/73）。设计见 [`docs/superpowers/specs/2026-12-04-bashmaster-design.md`](docs/superpowers/specs/2026-12-04-bashmaster-design.md) 与 [`docs/superpowers/specs/2026-12-05-autocomplete-design.md`](docs/superpowers/specs/2026-12-05-autocomplete-design.md)。
+>
+> CI：`.github/workflows/ci.yml` 在 push 到 `main` / PR 时运行 `bash tests/run.sh` 和 `python3 tests/test_accept_keys.py`（幽灵补全接受键的 PTY 端到端测试，需要 Bash 4.0+ 与 Python 3）。
 
 ## 设计目标
 
