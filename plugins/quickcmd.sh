@@ -1,0 +1,240 @@
+# Built-in quickcmd plugin. Pure Bash, Bash 3.2 compatible, no eval and no
+# runtime dependencies. Command text is displayed as literal data and is
+# never handed to the shell.
+BM_PLUGIN_NAME="quickcmd"
+BM_PLUGIN_VERSION="1.0.0"
+
+# Indexed arrays (no associative arrays); valid slots are 1..10.
+_BM_QC_LABEL=()
+_BM_QC_COMMAND=()
+_BM_QC_COMMENT=()
+
+bm_quickcmd_init() {
+    bm_config_register_keys QUICKCMD_STARTUP_SHOW
+}
+
+# Resolve config/quickcmd.tsv under the install directory. Symlinks are
+# rejected and an existing data file must be private (not world-writable).
+_bm_quickcmd_data_path() {
+    local root=${BM_BM_DIR:-} dir path
+    [[ -n $root && -d $root ]] || return 1
+    dir="$root/config"
+    [[ -L $dir ]] && return 1
+    [[ -d $dir ]] || return 1
+    bm_safe_contains "$root" "$dir" || return 1
+    path="$dir/quickcmd.tsv"
+    [[ -L $path ]] && return 1
+    if [[ -e $path ]]; then
+        bm_assert_private_file "$path" || return 1
+    fi
+    printf '%s\n' "$path"
+}
+
+_bm_quickcmd_ensure_dir() {
+    local root=${BM_BM_DIR:-} dir
+    [[ -n $root && -d $root ]] || return 1
+    dir="$root/config"
+    [[ -L $dir ]] && return 1
+    ( umask 077; mkdir -p -- "$dir" ) || return 1
+    bm_safe_contains "$root" "$dir" || return 1
+}
+
+# Load the data file into the arrays. Unknown/out-of-range/duplicate slots are
+# ignored; a missing file simply means no entries.
+_bm_quickcmd_read() {
+    local path idx label cmd note
+    _BM_QC_LABEL=()
+    _BM_QC_COMMAND=()
+    _BM_QC_COMMENT=()
+    path=$(_bm_quickcmd_data_path) || return 1
+    [[ -f $path ]] || return 0
+    while IFS=$'\t' read -r idx label cmd note || [[ -n $idx ]]; do
+        [[ $idx =~ ^[0-9]+$ ]] || continue
+        idx=$((10#$idx))
+        (( idx >= 1 && idx <= 10 )) || continue
+        [[ -z ${_BM_QC_LABEL[$idx]+x} ]] || continue
+        _BM_QC_LABEL[$idx]=$label
+        _BM_QC_COMMAND[$idx]=$cmd
+        _BM_QC_COMMENT[$idx]=$note
+    done < "$path"
+    return 0
+}
+
+_bm_quickcmd_write() {
+    local path i
+    path=$(_bm_quickcmd_data_path) || return 1
+    {
+        for ((i=1; i<=10; i++)); do
+            [[ -n ${_BM_QC_LABEL[$i]+x} ]] || continue
+            printf '%s\t%s\t%s\t%s\n' "$i" \
+                "${_BM_QC_LABEL[$i]}" "${_BM_QC_COMMAND[$i]}" "${_BM_QC_COMMENT[$i]-}"
+        done
+    } | bm_write_file "$path"
+}
+
+# Read-modify-write under one lock. <callback> receives the remaining args and
+# mutates the arrays; the file is rewritten only when the callback succeeds.
+_bm_quickcmd_mutate() {
+    local callback=$1 path lock status
+    shift
+    _bm_quickcmd_ensure_dir || return 1
+    path=$(_bm_quickcmd_data_path) || return 1
+    lock="$path.lock"
+    bm_lock_acquire "$lock" || return 1
+    status=0
+    _bm_quickcmd_read || status=1
+    if (( status == 0 )); then
+        "$callback" "$@" || status=$?
+    fi
+    if (( status == 0 )); then
+        _bm_quickcmd_write || status=$?
+    fi
+    bm_lock_release "$lock"
+    return "$status"
+}
+
+_bm_quickcmd_valid_field() {
+    local v=${1:-}
+    [[ $v != *$'\t'* && $v != *$'\n'* && $v != *$'\r'* ]]
+}
+
+_bm_quickcmd_valid_slot() {
+    local n=${1:-}
+    [[ $n =~ ^[0-9]+$ ]] || return 1
+    n=$((10#$n))
+    (( n >= 1 && n <= 10 ))
+}
+
+_bm_quickcmd_do_add() {
+    local label=$1 cmd=$2 note=${3:-} i slot=0
+    _bm_quickcmd_valid_field "$label" && _bm_quickcmd_valid_field "$cmd" &&
+        _bm_quickcmd_valid_field "$note" || return 1
+    [[ -n $label && -n $cmd ]] || return 1
+    for ((i=1; i<=10; i++)); do
+        if [[ -z ${_BM_QC_LABEL[$i]+x} ]]; then
+            slot=$i
+            break
+        fi
+    done
+    (( slot > 0 )) || return 1
+    _BM_QC_LABEL[$slot]=$label
+    _BM_QC_COMMAND[$slot]=$cmd
+    _BM_QC_COMMENT[$slot]=$note
+}
+
+_bm_quickcmd_do_remove() {
+    local n
+    _bm_quickcmd_valid_slot "${1:-}" || return 1
+    n=$((10#$1))
+    unset "_BM_QC_LABEL[$n]" "_BM_QC_COMMAND[$n]" "_BM_QC_COMMENT[$n]"
+}
+
+_bm_quickcmd_do_edit() {
+    local n=${1:-} key value
+    shift
+    _bm_quickcmd_valid_slot "$n" || return 1
+    n=$((10#$n))
+    [[ -n ${_BM_QC_LABEL[$n]+x} ]] || return 1
+    while (($#)); do
+        (($# >= 2)) || return 1
+        key=$1
+        value=$2
+        shift 2
+        _bm_quickcmd_valid_field "$value" || return 1
+        case $key in
+            --label)
+                # Empty fields collapse under IFS=$'\t' read, shifting columns.
+                [[ -n $value ]] || return 1
+                _BM_QC_LABEL[$n]=$value
+                ;;
+            --command)
+                [[ -n $value ]] || return 1
+                _BM_QC_COMMAND[$n]=$value
+                ;;
+            --comment) _BM_QC_COMMENT[$n]=$value ;;
+            *) return 1 ;;
+        esac
+    done
+}
+
+bm_quickcmd_render() {
+    local i label cmd note
+    _bm_quickcmd_read || return 1
+    for ((i=1; i<=10; i++)); do
+        [[ -n ${_BM_QC_LABEL[$i]+x} ]] || continue
+        label=${_BM_QC_LABEL[$i]}
+        cmd=${_BM_QC_COMMAND[$i]}
+        note=${_BM_QC_COMMENT[$i]-}
+        if [[ -n $note ]]; then
+            printf '%2d. %s  %s  # %s\n' "$i" "$label" "$cmd" "$note"
+        else
+            printf '%2d. %s  %s\n' "$i" "$label" "$cmd"
+        fi
+    done
+    return 0
+}
+
+bm_quickcmd_startup() {
+    [[ ${QUICKCMD_STARTUP_SHOW:-} == 1 ]] || return 0
+    bm_quickcmd_render
+}
+
+bm_quickcmd_cli() {
+    local sub=${1:-} label cmd note='' val
+    case $sub in
+        add)
+            if (($# < 4)) || [[ ${3:-} != -- ]]; then
+                printf 'quickcmd: usage: add <label> -- <command> [--comment <note>]\n' >&2
+                return 1
+            fi
+            label=$2
+            cmd=$4
+            if (($# > 4)); then
+                if (($# == 6)) && [[ ${5:-} == --comment ]]; then
+                    note=$6
+                else
+                    printf 'quickcmd: usage: add <label> -- <command> [--comment <note>]\n' >&2
+                    return 1
+                fi
+            fi
+            _bm_quickcmd_mutate _bm_quickcmd_do_add "$label" "$cmd" "$note"
+            ;;
+        remove)
+            if (($# != 2)); then
+                printf 'quickcmd: usage: remove <n>\n' >&2
+                return 1
+            fi
+            _bm_quickcmd_mutate _bm_quickcmd_do_remove "$2"
+            ;;
+        edit)
+            if (($# < 2)); then
+                printf 'quickcmd: usage: edit <n> [--label <l>] [--command <c>] [--comment <note>]\n' >&2
+                return 1
+            fi
+            shift
+            _bm_quickcmd_mutate _bm_quickcmd_do_edit "$@"
+            ;;
+        list|show)
+            bm_quickcmd_render
+            ;;
+        startup)
+            if (($# != 2)); then
+                printf 'quickcmd: usage: startup on|off\n' >&2
+                return 1
+            fi
+            case ${2:-} in
+                on)  val=1 ;;
+                off) val=0 ;;
+                *)
+                    printf 'quickcmd: usage: startup on|off\n' >&2
+                    return 1
+                    ;;
+            esac
+            bm_config_set QUICKCMD_STARTUP_SHOW "$val"
+            ;;
+        *)
+            printf 'quickcmd: unknown subcommand: %s\n' "$sub" >&2
+            return 1
+            ;;
+    esac
+}

@@ -1,0 +1,255 @@
+# BashMaster 设计文档
+
+- 日期：2026-12-04
+- 状态：已批准（2026-12-04）；批准前不写实现代码、不提交
+- 仓库：`/work/BashMaster`（当前为空仓库，分支 `master`，以本次需求为准从零设计）
+
+## 1. 目标与动机
+
+BashMaster 是一个 Bash 插件基座：统一加载、管理、使用插件，并向插件开发者提供稳定的接口。它自带两个插件，作为接口用法的示范：
+
+1. **终端美化（banner）**：默认在交互式终端启动时显示彩色大字 "BashMaster"。重点不是那幅字，而是把"显示内容"做成可替换接口，为用户未来定制显示效果打下基础。
+2. **快捷命令（quickcmd）**：开启后可显示 1–10 条快捷命令，每条可附一条可选注释（用户自行决定是否填写），注释显示在命令后面；用户可自由增删编辑每一条。触发方式同时支持"新终端启动时显示"和"触发命令随时调出"。
+
+动机：用户要一个干净、安全、稳定的 Bash 扩展基座，既能自己用，也能长期承载自定义插件。
+
+## 2. 目标 / 非目标 / 反目标
+
+**目标**
+- 纯 Bash 实现，单一入口，插件可插拔。
+- 两个内置插件（banner、quickcmd）。
+- 安全、稳定、高效；安装目录可指定；卸载零残留。
+
+**非目标**
+- Web UI、守护进程、后台服务。
+- 非 Bash 插件（Python/Node/编译型）。
+- 执行快捷命令（本插件只负责"显示与管理"，不执行命令，见反目标）。
+
+**反目标（做了就算失败）**
+- 引入运行时外部依赖（如 jq、dialog、python）。
+- 对配置/数据文件使用 `eval` 或 `source`。
+- 在 `.bashrc` 写入超过一行的启动逻辑。
+- 把快捷命令字符串交给 shell 执行（这是注入面，明确不做）。
+- 守护进程、端口监听、缓存无限增长。
+
+## 3. 约束
+
+- 所有文件自包含在一个安装目录（默认 `~/.bashmaster`，安装时可用 `--dir` 指定）。
+- `.bashrc` 只加一行，带行尾标记 `# bashmaster`，便于精确删除。
+- 卸载删除该行与整个安装目录，零残留。
+- 交互式 shell 才执行启动钩子；非交互式（scp/ssh 非交互命令、脚本）必须无输出、无副作用。
+- 配置/数据文件必须白名单解析，禁止执行其内容。
+
+## 4. 方案选择
+
+### 4.1 管理入口（已与用户确认：纯 CLI）
+
+| 方案 | 取舍 | 结论 |
+|---|---|---|
+| **A. 纯 CLI** | 一个 `bashmaster` 命令 + 子命令；零依赖、最贴合清洁与安全 | **已选** |
+| B. 终端 TUI | 直观，但需 ANSI 键盘处理或 dialog/whiptail，增加依赖与复杂度 | 不选，与清洁性冲突 |
+| C. CLI + TUI | 功能最全，工作量最大 | 不选，可后续作为插件扩展 |
+
+### 4.2 插件发现契约（本次设计决定）
+
+| 方案 | 取舍 | 结论 |
+|---|---|---|
+| **A. 约定式命名函数** | 文件名即插件名，函数名前缀固定；实现简单、可静态校验 | **已选** |
+| B. 显式注册 API | 更灵活，但注册本身要执行代码，解析更复杂 | 不选 |
+
+### 4.3 配置存储（本次设计决定）
+
+| 方案 | 取舍 | 结论 |
+|---|---|---|
+| **A. 白名单 KEY=VALUE** | 逐行解析、键白名单、值原样赋值；无执行面 | **已选** |
+| B. `source` shell 配置 | 简洁但等同执行任意代码，世界可写时是漏洞 | 不选 |
+| C. JSON + jq | 引入外部依赖 | 不选 |
+
+### 4.4 快捷命令触发（已与用户确认：二者都支持）
+
+| 方案 | 取舍 | 结论 |
+|---|---|---|
+| **A. 启动显示 + 触发命令** | 同时提供 startup 与 command 两类钩子，为自定义留足空间 | **已选** |
+| B. 仅启动显示 | 最简单，但运行时无法再调出 | 不选 |
+| C. 仅触发命令 | 启动最干净，但失去开机提醒 | 不选 |
+
+## 5. 架构
+
+### 5.1 仓库结构（源码）
+
+```
+/work/BashMaster/
+├── README.md
+├── bashmaster.sh          # 唯一被 .bashrc source 的文件；核心 + 启动派发
+├── lib/
+│   ├── core.sh            # 插件注册表、钩子派发、CLI 分派
+│   ├── config.sh          # 白名单配置读写、原子写
+│   └── safe.sh            # 路径/权限/符号链接校验、 umask、锁
+├── plugins/
+│   ├── banner.sh          # 内置插件 1
+│   ├── quickcmd.sh        # 内置插件 2
+│   └── user/              # 用户插件目录（升级保留；同名覆盖内置）
+├── install.sh
+├── uninstall.sh
+├── tests/
+│   └── run.sh             # 纯 Bash 断言，无框架
+└── docs/superpowers/specs/2026-12-04-bashmaster-design.md
+```
+
+### 5.2 安装目录结构
+
+```
+<INSTALL_DIR>/             # 默认 ~/.bashmaster，可用 --dir 指定
+├── bashmaster.sh
+├── lib/{core,config,safe}.sh
+├── plugins/{banner,quickcmd}.sh
+├── plugins/user/          # 用户插件（升级时不动）
+├── config/
+│   ├── bm.conf            # 全局配置（白名单 KEY=VALUE）
+│   ├── quickcmd.tsv       # 快捷命令数据，最多 10 行
+│   └── art/               # set-art 复制进来的字符画
+├── cache/                 # 唯一的运行期状态例外（可选，卸载时一并清除）
+├── install.sh
+└── uninstall.sh
+```
+
+### 5.3 启动流程（`bashmaster.sh`）
+
+`bashmaster.sh` 双模式：被 `.bashrc` source 时按下列流程；被直接执行时跳过启动钩子，直接 `bm_cli_dispatch "$@"`（供非交互脚本调用 CLI）。
+
+```
+.bashrc 一行 source
+  ├─ 非交互式？→ 立即返回（无输出、无副作用）
+  ├─ BASHMASTER_DISABLE=1？→ 立即返回（逃生开关）
+  ├─ 定位安装目录（BASH_SOURCE 解析 + 路径护栏）
+  ├─ 载入 lib/{safe,config,core}.sh
+  ├─ 读 config/bm.conf（白名单解析）→ 得到启用插件列表（唯一加载依据）
+  ├─ 对每个启用插件：校验路径/权限 → source → 调用 bm_<name>_init
+  ├─ 对每个支持 startup 的插件：调用 bm_<name>_startup
+  │    ├─ banner：输出彩色大字（可被用户覆盖）
+  │    └─ quickcmd：若 QUICKCMD_STARTUP_SHOW=1，打印 1–10 条（含可选注释）
+  └─ 定义 bashmaster() / bm() / bmq() 函数（仅函数定义，开销极小）
+```
+
+### 5.4 插件接口（ABI）
+
+插件文件名即插件名，须匹配 `^[a-z][a-z0-9_]*$`（防止函数名注入）。插件可定义以下函数，均可选：
+
+```bash
+BM_PLUGIN_NAME="banner"      # 必须与文件名一致
+BM_PLUGIN_VERSION="1.0.0"
+
+bm_<name>_init()      { :; }   # 加载后调用一次
+bm_<name>_startup()   { :; }   # 交互式 shell 启动时调用
+bm_<name>_cli()       { :; }   # bashmaster <name> ... 时调用，收子命令为 $1
+```
+
+核心提供：
+
+- `bm_plugin_load <name>`：在 `plugins/user/<name>.sh` 与 `plugins/<name>.sh` 中定位，用户插件优先；校验通过后 source。
+- `bm_plugin_init_all` / `bm_plugin_startup_all`：按启用顺序派发。
+- `bm_cli_dispatch "$@"`：先处理核心子命令，再交给 `bm_<name>_cli`。
+- `bm_config_get <key>` / `bm_config_set <key> <value>`：白名单配置读写，原子写。
+- `bm_safe_contains <dir> <path>`：路径必须在安装目录内（拒绝越界符号链接）。
+- `bm_assert_private_file <path>`：拒绝世界可写 / 非属主文件。
+
+**banner 的自定义接口**（本插件的核心价值）：
+
+- 渲染函数 `bm_banner_render` 只负责输出文本；用户可在 `plugins/user/banner.sh` 中定义同名函数覆盖，或设置 `BANNER_ART_FILE` 指向安装目录内的自定义字符画文件。
+- `bashmaster banner set-art <file>` 会把外部文件校验后复制到 `<INSTALL_DIR>/config/art/`，配置里只存相对路径（用户无需手动放置文件）。
+- 渲染内容只读、不执行；允许 ANSI 颜色序列。
+
+### 5.5 CLI 命令表
+
+核心：
+
+| 命令 | 作用 |
+|---|---|
+| `bashmaster list` | 列出插件及启用状态 |
+| `bashmaster enable <name>` / `disable <name>` | 启停插件（只写 `BM_ENABLED_PLUGINS`，是插件加载的唯一依据） |
+| `bashmaster config [get\|set] <key> [value]` | 查看/修改白名单配置 |
+| `bashmaster version` | 版本（版本号在 `BM_VERSION` 单点定义） |
+| `bashmaster help` | 帮助 |
+
+插件：
+
+| 命令 | 作用 |
+|---|---|
+| `bashmaster banner preview` | 预览当前字符画 |
+| `bashmaster banner set-art <file>` | 复制外部字符画到 `config/art/` 并设为当前显示 |
+| `bashmaster quickcmd add <label> -- <command> [--comment <note>]` | 新增（最多 10 条）；注释可选 |
+| `bashmaster quickcmd remove <n>` | 删除第 n 条 |
+| `bashmaster quickcmd edit <n> [--label <l>] [--command <c>] [--comment <note>]` | 编辑第 n 条（含注释） |
+| `bashmaster quickcmd list` | 列出编号/标签/命令 |
+| `bashmaster quickcmd show` | 立即打印（即 `bmq`） |
+| `bashmaster quickcmd startup on\|off` | 开关"新终端启动时显示"（写 `QUICKCMD_STARTUP_SHOW`） |
+
+短命令：`bm` = `bashmaster`；`bmq` = `bashmaster quickcmd show`。三者都是函数，不增加 `.bashrc` 行数。非交互脚本可直接运行 `<INSTALL_DIR>/bashmaster.sh <命令>` 调用 CLI（双模式，见 5.3）。
+
+### 5.6 配置与数据格式
+
+`config/bm.conf`（白名单键，值原样，不解析执行）：
+
+```
+BM_ENABLED_PLUGINS="banner quickcmd"
+BANNER_ART_FILE=
+QUICKCMD_STARTUP_SHOW=1
+```
+
+插件是否加载只看 `BM_ENABLED_PLUGINS`，不再设各插件 `*_ENABLED` 键，避免双状态不一致。
+
+`config/quickcmd.tsv`：每行 `序号<TAB>标签<TAB>命令<TAB>注释`，最多 10 行，序号为固定槽位 1–10。注释由用户可选填写，为空时显示时不输出；显示格式为 `序号. 标签  命令  # 注释`（无注释则省略 `#` 部分）。删除某条后该序号空出，新增时填入最小空位；`edit <n>` / `remove <n>` 中的 n 指固定槽位号。新增时校验标签/命令/注释不含制表符与换行；**命令只显示，永不执行**。
+
+### 5.7 安装 / 卸载
+
+- `install.sh [--dir PATH]`：默认 `~/.bashmaster`；目录已存在且非空且非本工具安装 → 拒绝，不覆盖用户数据；重复安装幂等。
+- `.bashrc` 写入恰好一行：
+  ```
+  . "<INSTALL_DIR>/bashmaster.sh" # bashmaster
+  ```
+  安装前检测标记避免重复；用临时文件 + `mv` 原子替换。
+- `uninstall.sh`：删除所有带 `# bashmaster` 标记的行；删除整个安装目录（含 `cache/` 与 `plugins/user/`）；校验零残留。卸载会移除用户插件，执行前提示。
+
+### 5.8 安全设计
+
+- 路径护栏：`bm_safe_contains` 用物理路径比较，拒绝指向安装目录外的符号链接。
+- 权限护栏：`bm_assert_private_file` 拒绝世界可写文件；写操作 `umask 077`。
+- 禁止执行配置/数据：白名单键 + `printf -v` 赋值；插件名正则校验。
+- 无 `eval`、无网络、无后台进程、无端口。
+- 非交互式 shell 直接返回；`BASHMASTER_DISABLE=1` 全局逃生开关。
+- 并发写：CLI 修改配置/数据时用目录锁文件（含 pid 所有权校验），避免多终端竞态。
+- 原子写：同目录临时文件 + `mv`，避免半写文件。
+
+### 5.9 性能设计
+
+- 启动路径只用 Bash 内建（`[[ ]]`、`read`、`printf`、glob），不调用外部命令。
+- 只 source 启用插件；字符画存在变量/heredoc，不调 `cat`。
+- CLI 函数仅定义，不预解析参数。
+
+## 6. 分阶段实施（供后续计划使用）
+
+1. **框架**：核心 `bashmaster.sh` + `lib/` 三件套 + 配置/安全原语 + 测试骨架。
+2. **插件一 banner**：彩色大字 + 可覆盖渲染接口 + 预览/设置命令。
+3. **插件二 quickcmd**：增删编辑、启动显示、触发命令、10 条上限。
+4. **安装/卸载**：幂等安装、单行 `.bashrc`、零残留卸载。
+5. **审查与测试**：ShellCheck、全量测试、README 安全清单 → 测试映射。
+
+## 7. 由实现者决定的小事（无需再问用户）
+
+- 具体 ANSI 配色与字符画样式。
+- 版本号初始值（单点 `BM_VERSION`）。
+- 短命令名 `bm` / `bmq` 的冲突规避：安装前检测同名命令/函数，冲突则告警并跳过。
+- 文档语言：中文文档、英文标识符。
+- 测试框架：纯 Bash 脚本断言，不引外部库。
+
+## 8. 批准状态
+
+- 2026-12-04：用户批准整体设计，并确认"只显示不执行"。
+- 追加需求（已并入本文档）：每条快捷命令可带一条可选注释，由用户管理，显示在命令后面。
+
+## 9. 审查后补充的决定（2026-12-04）
+
+- 插件加载状态只有 `BM_ENABLED_PLUGINS` 一个来源；删除原 `BANNER_ENABLED` / `QUICKCMD_ENABLED`，避免双状态不一致。
+- `bashmaster quickcmd enable|disable` 改名为 `bashmaster quickcmd startup on|off`，明确它只控制启动显示。
+- 快捷命令用固定槽位 1–10；删除留空，新增填最小空位。
+- `banner set-art <file>` 把外部文件校验后复制到 `<INSTALL_DIR>/config/art/`，配置只存相对路径。

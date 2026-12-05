@@ -1,0 +1,172 @@
+# Built-in autocomplete plugin. Pure Bash, no eval and no runtime external
+# dependencies. The plugin requires Bash 4.0+ (bind -x / READLINE_LINE); the
+# rest of the base stays Bash 3.2 compatible, so it disables itself at runtime.
+BM_PLUGIN_NAME="autocomplete"
+BM_PLUGIN_VERSION="1.0.0"
+
+# 0 = supported. Default major is BASH_VERSINFO[0]; 4.0+ is required.
+_bm_autocomplete_supported() {
+    local major=${1-${BASH_VERSINFO[0]-0}}
+    if [[ ! $major =~ ^[0-9]+$ ]]; then
+        return 1
+    fi
+    if (( 10#$major >= 4 )); then
+        return 0
+    fi
+    return 1
+}
+
+# Read `history` output on stdin and print normalized candidates, one per line,
+# oldest to newest. `history` prefixes each entry's first line with a line
+# number: `%5d` followed by two spaces, e.g. "    2  git push origin main". A
+# multi-line entry is numbered only on its first line; its continuation lines
+# are raw. History numbers are always consecutive (even after erasedups or
+# `history -d`), so a line is a real new entry only when its number is the
+# previous number + 1; any other line (raw, or numbered-looking but out of
+# sequence) is a continuation and the whole entry is dropped. The captured
+# command is taken verbatim (no trimming, which would alter real leading
+# spaces). Empty entries and entries containing a control character (CR, ESC,
+# ...) are dropped too.
+_bm_autocomplete_parse() {
+    local line entry='' have=0 multiline=0 bad=0 prev=-1 n
+    while IFS= read -r line || [[ -n $line ]]; do
+        if [[ $line =~ ^[[:space:]]*([0-9]+)[[:space:]]{2}(.*)$ ]]; then
+            n=$((10#${BASH_REMATCH[1]}))
+            if (( prev < 0 || n == prev + 1 )); then
+                if (( have )) && (( ! multiline && ! bad )) && [[ -n $entry ]]; then
+                    printf '%s\n' "$entry"
+                fi
+                entry=${BASH_REMATCH[2]}
+                have=1
+                multiline=0
+                bad=0
+                prev=$n
+                if [[ $entry == *[[:cntrl:]]* ]]; then
+                    bad=1
+                fi
+            elif (( have )); then
+                multiline=1
+            fi
+        elif (( have )); then
+            multiline=1
+        fi
+    done
+    if (( have )) && (( ! multiline && ! bad )) && [[ -n $entry ]]; then
+        printf '%s\n' "$entry"
+    fi
+    return 0
+}
+
+# Read normalized candidates on stdin and print the newest one that starts with
+# <buffer> and differs from it. The buffer is quoted on the left, so glob and
+# substitution characters match literally. No match: print nothing, return 1.
+_bm_autocomplete_pick() {
+    local buf=${1-} c best='' found=0
+    if [[ -z $buf ]]; then
+        return 1
+    fi
+    while IFS= read -r c || [[ -n $c ]]; do
+        if [[ $c == "$buf"* && $c != "$buf" ]]; then
+            best=$c
+            found=1
+        fi
+    done
+    if (( ! found )); then
+        return 1
+    fi
+    printf '%s\n' "$best"
+    return 0
+}
+
+# Current shell history candidates: clear HISTTIMEFORMAT in a subshell so
+# `history` emits bare commands, cap the scan at 1000 entries to keep the
+# startup-keypress cost bounded, discard stderr, then normalize.
+_bm_autocomplete_candidates() {
+    ( unset HISTTIMEFORMAT; history 1000 ) 2>/dev/null | _bm_autocomplete_parse
+}
+
+bm_autocomplete_startup() {
+    if ! _bm_autocomplete_supported; then
+        return 0
+    fi
+    if [[ $- != *i* ]]; then
+        return 0
+    fi
+    bind -x '"\e[C": _bm_autocomplete_accept' 2>/dev/null || :
+    bind -x '"\eOC": _bm_autocomplete_accept' 2>/dev/null || :
+    bind -m vi-insert -x '"\e[C": _bm_autocomplete_accept' 2>/dev/null || :
+    bind -m vi-insert -x '"\eOC": _bm_autocomplete_accept' 2>/dev/null || :
+    return 0
+}
+
+# bind -x entry point. Move the cursor right when it is not at the end; only
+# complete at the end of a non-empty, single-line buffer. A multi-line buffer
+# still moves the cursor right, but is never completed. History text is only
+# ever assigned to READLINE_LINE as a string.
+_bm_autocomplete_accept() {
+    local line=${READLINE_LINE-} point=${READLINE_POINT-0} match=''
+
+    if (( point < ${#line} )); then
+        READLINE_POINT=$((point + 1))
+        return 0
+    fi
+    if [[ $line == *$'\n'* ]]; then
+        return 0
+    fi
+    if [[ -z $line ]]; then
+        return 0
+    fi
+
+    match=$(_bm_autocomplete_candidates | _bm_autocomplete_pick "$line") || match=''
+    if [[ -z $match ]]; then
+        return 0
+    fi
+
+    READLINE_LINE=$match
+    READLINE_POINT=${#match}
+    return 0
+}
+
+# CLI entry point: status | test <prefix> | off. The plugin is only dispatched
+# by the core when enabled, so `enabled` reflects the current enabled list.
+bm_autocomplete_cli() {
+    local sub=${1:-} ver supported=no bound=no enabled=disabled blist
+    case $sub in
+        status)
+            ver="${BASH_VERSINFO[0]-0}.${BASH_VERSINFO[1]-0}"
+            _bm_autocomplete_supported && supported=yes
+            if [[ $- == *i* ]] && blist=$(bind -X 2>/dev/null) &&
+                [[ $blist == *_bm_autocomplete_accept* ]]; then
+                bound=yes
+            fi
+            _bm_is_enabled autocomplete && enabled=enabled
+            printf 'supported: %s (Bash %s)\n' "$supported" "$ver"
+            printf 'bound: %s\n' "$bound"
+            printf 'enabled: %s\n' "$enabled"
+            return 0
+            ;;
+        test)
+            # Use this shell's live history; command substitution keeps the
+            # output textual — it is printed verbatim, never executed.
+            local prefix=${2-} match
+            match=$(_bm_autocomplete_candidates | _bm_autocomplete_pick "$prefix") ||
+                return 1
+            [[ -n $match ]] || return 1
+            printf '%s\n' "$match"
+            return 0
+            ;;
+        off)
+            # Restore the normal right-arrow movement for this shell only,
+            # including vi-insert mode (startup binds it there too).
+            bind '"\e[C": forward-char' 2>/dev/null || :
+            bind '"\eOC": forward-char' 2>/dev/null || :
+            bind -m vi-insert '"\e[C": forward-char' 2>/dev/null || :
+            bind -m vi-insert '"\eOC": forward-char' 2>/dev/null || :
+            return 0
+            ;;
+        *)
+            printf 'usage: bashmaster autocomplete <status|test <prefix>|off>\n' >&2
+            return 1
+            ;;
+    esac
+}
