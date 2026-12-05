@@ -164,10 +164,11 @@ _bm_autocomplete_ghost_paint() {
     # Launch the helper from a throwaway subshell: the parent shell then never
     # prints "[1] pid" and never keeps a job-table entry for it.
     ( {
-        # Let readline finish its own redraw, then paint at the cursor and
-        # step back over the ghost so the logical cursor stays put.
-        read -r -t 0.001 < /dev/null 2>/dev/null || :
-        printf '\033[38;5;244m%s\033[0m\033[%dD' "$suffix" "${#suffix}" > /dev/tty
+        # readline redraws right after bind -x returns. A real short delay
+        # (not `read < /dev/null`, which returns immediately on EOF) lets that
+        # redraw finish before we paint, so the ghost survives at rest.
+        sleep 0.01 2>/dev/null || :
+        printf '\033[K\033[38;5;244m%s\033[0m\033[%dD' "$suffix" "${#suffix}" > /dev/tty
     } & ) 2>/dev/null || :
     return 0
 }
