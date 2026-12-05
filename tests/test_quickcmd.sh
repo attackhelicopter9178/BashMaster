@@ -140,6 +140,17 @@ test_quickcmd_rejects_carriage_return() {
     assert_eq "$(bm_quickcmd_render)" "" "carriage-return fields are not stored"
 }
 
+test_quickcmd_empty_hint() {
+    test_quickcmd_reset
+    local out
+    out=$(bm_quickcmd_cli show 2>&1)
+    assert_contains "$out" "还没有快捷命令" "show explains the empty state"
+    out=$(bm_quickcmd_cli list 2>&1)
+    assert_contains "$out" "quickcmd" "list explains the empty state"
+    assert_eq "$(bm_quickcmd_render)" "" "render itself stays silent when empty"
+    assert_exit_code 0 -- bm_quickcmd_cli help >/dev/null
+}
+
 run_tests() {
     local before=$TEST_FAILURES
     printf '== test_quickcmd.sh ==\n'
@@ -172,4 +183,8 @@ run_tests() {
 
     test_quickcmd_rejects_carriage_return
     bm_report_test "test_quickcmd_rejects_carriage_return" "$before"
+    before=$TEST_FAILURES
+
+    test_quickcmd_empty_hint
+    bm_report_test "test_quickcmd_empty_hint" "$before"
 }

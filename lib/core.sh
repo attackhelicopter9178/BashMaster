@@ -123,17 +123,37 @@ bm_cli_dispatch() {
             printf '%s\n' "${BM_VERSION:-}"
             return 0
             ;;
-        help)
+        ''|help|-h|--help)
             printf '%s\n' \
                 "BashMaster ${BM_VERSION:-}" \
-                "Usage: bashmaster <command> [args]" \
-                "  list                           list plugins and their status" \
-                "  enable <name>                  enable a plugin" \
-                "  disable <name>                 disable a plugin" \
-                "  config [get|set] <key> [value] read or write whitelisted config" \
-                "  version                        print the version" \
-                "  help                           print this help" \
-                "  <plugin> [args]                forward to an enabled plugin"
+                "" \
+                "用法: bashmaster <命令> [参数]" \
+                "      bm <命令> [参数]              bm 是 bashmaster 的简写" \
+                "      直接输入 bashmaster 或 bm    显示本帮助" \
+                "" \
+                "核心命令:" \
+                "  list                          列出插件及启用状态" \
+                "  enable <插件>                 启用插件" \
+                "  disable <插件>                停用插件" \
+                "  config [get|set] <键> [值]    读取或修改白名单配置" \
+                "  version                       显示版本" \
+                "  help                          显示本帮助" \
+                "" \
+                "内置插件:" \
+                "  banner preview                预览横幅" \
+                "  banner set-art <文件>         设置自定义字符画" \
+                "  quickcmd add <标签> -- <命令> [--comment <说明>]" \
+                "  quickcmd remove <序号>        删除一条快捷命令" \
+                "  quickcmd edit <序号> ...      编辑一条快捷命令" \
+                "  quickcmd list | show          列出快捷命令（bmq = show）" \
+                "  quickcmd startup on|off       开关新终端启动时显示" \
+                "  autocomplete status           查看补全状态" \
+                "  autocomplete test <前缀>      预览补全结果" \
+                "  autocomplete off              当前 shell 恢复右箭头" \
+                "" \
+                "提示:" \
+                "  在行尾按右方向键 -> 用历史命令补全当前行。" \
+                "  例: bashmaster quickcmd add \"磁盘\" -- \"df -h\" --comment \"查看磁盘用量\""
             return 0
             ;;
         list)

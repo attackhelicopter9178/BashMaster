@@ -157,3 +157,5 @@ _bm_rewrite_bashrc ". \"$DIR/bashmaster.sh\" $BM_MARKER" ||
     _bm_die 'cannot update .bashrc'
 
 printf 'BashMaster installed to %s\n' "$DIR"
+printf 'Activate this shell now:  source ~/.bashrc\n'
+printf 'Or open a new terminal. Then run: bashmaster help\n'

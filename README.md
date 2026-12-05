@@ -2,7 +2,7 @@
 
 BashMaster 是一个 Bash 插件基座：用一个统一入口加载、管理、使用插件，并向插件开发者提供稳定的接口。它自带三个内置插件——终端美化（banner）、快捷命令（quickcmd）与历史补全（autocomplete）。
 
-> 当前状态：功能已完整实现并通过全量测试（66/66）。设计见 [`docs/superpowers/specs/2026-12-04-bashmaster-design.md`](docs/superpowers/specs/2026-12-04-bashmaster-design.md) 与 [`docs/superpowers/specs/2026-12-05-autocomplete-design.md`](docs/superpowers/specs/2026-12-05-autocomplete-design.md)。
+> 当前状态：功能已完整实现并通过全量测试（68/68）。设计见 [`docs/superpowers/specs/2026-12-04-bashmaster-design.md`](docs/superpowers/specs/2026-12-04-bashmaster-design.md) 与 [`docs/superpowers/specs/2026-12-05-autocomplete-design.md`](docs/superpowers/specs/2026-12-05-autocomplete-design.md)。
 
 ## 设计目标
 
@@ -13,10 +13,10 @@ BashMaster 是一个 Bash 插件基座：用一个统一入口加载、管理、
 
 ## 功能
 
-- 统一 CLI 入口：`bashmaster`（短命令 `bm`）。
+- 统一 CLI 入口：`bashmaster`（短命令 `bm`）；直接输入 `bashmaster` 或 `bm` 显示帮助。
 - 插件管理：`list` / `enable` / `disable` / `config`。
-- **banner 插件**：启动时显示彩色大字 "BashMaster"；渲染逻辑可覆盖，为自定义显示打下基础。
-- **quickcmd 插件**：管理 1–10 条快捷命令，每条可附一条可选注释（显示在命令后）；新终端启动时显示，也可用 `bmq` 随时调出。快捷命令只显示、不执行。
+- **banner 插件**：启动时用彩色大字显示 "BashMaster"；只作为启动输出打印，不修改或删除现有的 `PS1`；渲染逻辑可覆盖，为自定义显示打下基础。
+- **quickcmd 插件**：管理 1–10 条快捷命令，每条可附一条可选注释（显示在命令后）；新终端启动时显示，也可用 `bmq` 随时调出。快捷命令只显示、不执行；没有条目时 `bmq` 会给出添加示例。
 - **autocomplete 插件**：交互式 shell 中，光标在行尾时按右方向键，把当前行补成最近一条以它开头历史命令；只追加后缀、不改已输入前缀。要求 Bash 4.0+（低版本自动禁用）。`bashmaster autocomplete status` 查看状态，`bashmaster autocomplete test <前缀>` 预览补全结果，`bashmaster autocomplete off` 在当前 shell 恢复右箭头的普通移动。
 
 > 关闭补全要注意顺序：`bashmaster autocomplete off` 只影响当前 shell，`bashmaster disable autocomplete` 只影响新启动的 shell。若要在当前 shell 立即停用并持久关闭，先执行 `bashmaster autocomplete off`，再执行 `bashmaster disable autocomplete`；只做 `disable` 时当前 shell 仍然生效。
@@ -29,6 +29,12 @@ BashMaster 是一个 Bash 插件基座：用一个统一入口加载、管理、
 # 安装（默认 ~/.bashmaster，可 --dir 指定目录）
 ./install.sh
 
+# 安装后让当前 shell 立即生效（或直接打开一个新终端）
+source ~/.bashrc
+
+# 查看全部命令（直接输入 bashmaster 或 bm 也可以）
+bashmaster help
+
 # 查看插件
 bashmaster list
 
@@ -36,6 +42,12 @@ bashmaster list
 bashmaster quickcmd add "磁盘" -- "df -h" --comment "查看磁盘占用"
 bmq
 ```
+
+## 常见问题
+
+- **输入 `bashmaster` / `bm` 提示找不到命令**：安装只改 `~/.bashrc`，当前 shell 需要先 `source ~/.bashrc` 或打开新终端。若使用登录 shell 且 `~/.bash_profile` 不引入 `~/.bashrc`，请在 `~/.bash_profile` 中加入 `. ~/.bashrc`。
+- **`bmq` 没有输出**：说明还没有快捷命令；按提示用 `bashmaster quickcmd add ...` 添加后会显示。
+- **右方向键补全没反应**：需要 Bash 4.0+、光标在行尾，且历史中存在以当前输入为前缀的其他命令。用 `bashmaster autocomplete status` 查看状态，用 `bashmaster autocomplete test <前缀>` 预览结果。
 
 ## 插件开发（接口）
 
@@ -94,7 +106,7 @@ bm_banner_render() { printf '我的 Banner\n'; }
 | 附 | 相对 `--dir` 规范化：`.bashrc` 写绝对路径；标记行指向别处时拒绝卸载清理 | `tests/test_install.sh` | `test_install_relative_dir_bashrc_is_absolute`、`test_uninstall_relative_dir_rejects_mismatch` |
 | 附 | 配置缺失自愈：CLI 重建默认配置而非静默失败 | `tests/test_core.sh` | `test_cli_recreates_missing_config` |
 
-全量测试：`bash tests/run.sh`（64/64 PASS）。安装/卸载测试在临时 `HOME` 下进行，从不触碰真实 `~/.bashrc`。
+全量测试：`bash tests/run.sh`（68/68 PASS）。安装/卸载测试在临时 `HOME` 下进行，从不触碰真实 `~/.bashrc`。
 
 ## 许可证
 

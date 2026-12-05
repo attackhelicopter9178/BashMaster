@@ -21,7 +21,11 @@ _bm_banner_art_path() {
 }
 
 bm_banner_render() {
-    local art_file=${BANNER_ART_FILE:-} path='' line art c1 c0
+    local art_file=${BANNER_ART_FILE:-} path='' line art c0 i=0
+    local -a colors=(
+        $'\033[1;36m' $'\033[1;34m' $'\033[1;35m'
+        $'\033[1;31m' $'\033[1;33m' $'\033[1;32m'
+    )
 
     if [[ -n $art_file ]]; then
         path=$(_bm_banner_art_path "$art_file") || path=''
@@ -33,20 +37,24 @@ bm_banner_render() {
         fi
     fi
 
-    # Built-in art is stored in a variable: no cat at startup.
-    c1=$'\033[1;36m'
+    # Built-in art is stored in a variable: no cat at startup. This is plain
+    # startup output; it never touches PS1 or the current prompt. Each row gets
+    # a different ANSI colour so the large word is colourful.
     c0=$'\033[0m'
     IFS= read -r -d '' art <<'BANNER' || :
- ____                        _     _
-|  _ \  __ _  ___  ___  ___ | |__ | | __
-| |_) |/ _` |/ __|/ _ \/ _ \| '_ \| |/ /
-|  _ <| (_| |\__ \  __/ (_) | |_) |   <
-|_| \_\\__, ||___/\___|\___/|_.__/|_|\_\
-       |___/
+####              #     #    #              #
+#   #  ###   #### #     ##  ##  ###   #### ####   ###  # ##
+####  #   # #     ####  # ## # #   # #      #    #   # ##
+#   # #####  ###  #   # #    # #####  ###   #    ##### #
+#   # #   #     # #   # #    # #   #     #  #    #     #
+####  #   # ####  #   # #    # #   # ####   ##    #### #
 BANNER
     art=${art%$'\n'}
-    printf '%s%s%s\n' "$c1" "$art" "$c0"
-    printf '%s  BashMaster  %s\n' "$c1" "$c0"
+    while IFS= read -r line; do
+        printf '%s%s%s\n' "${colors[i]}" "$line" "$c0"
+        i=$(( (i + 1) % ${#colors[@]} ))
+    done <<< "$art"
+    return 0
 }
 
 bm_banner_startup() {
@@ -92,6 +100,13 @@ _bm_banner_set_art() {
 bm_banner_cli() {
     local sub=${1:-}
     case $sub in
+        ''|help)
+            printf '%s\n' \
+                "用法: bashmaster banner <子命令>" \
+                "  preview         预览当前横幅" \
+                "  set-art <文件>  设置自定义字符画（复制到安装目录）"
+            return 0
+            ;;
         preview)
             bm_banner_render
             ;;

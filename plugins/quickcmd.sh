@@ -180,8 +180,18 @@ bm_quickcmd_startup() {
 }
 
 bm_quickcmd_cli() {
-    local sub=${1:-} label cmd note='' val
+    local sub=${1:-} label cmd note='' val rendered
     case $sub in
+        ''|help)
+            printf '%s\n' \
+                "用法: bashmaster quickcmd <子命令>" \
+                "  add <标签> -- <命令> [--comment <说明>]" \
+                "  remove <序号>" \
+                "  edit <序号> [--label <标签>] [--command <命令>] [--comment <说明>]" \
+                "  list | show          列出快捷命令（bmq = show）" \
+                "  startup on|off       开关新终端启动时显示"
+            return 0
+            ;;
         add)
             if (($# < 4)) || [[ ${3:-} != -- ]]; then
                 printf 'quickcmd: usage: add <label> -- <command> [--comment <note>]\n' >&2
@@ -215,7 +225,15 @@ bm_quickcmd_cli() {
             _bm_quickcmd_mutate _bm_quickcmd_do_edit "$@"
             ;;
         list|show)
-            bm_quickcmd_render
+            rendered=$(bm_quickcmd_render) || return 1
+            if [[ -n $rendered ]]; then
+                printf '%s\n' "$rendered"
+            else
+                # Explicit invocation (bmq/list/show) explains the empty state;
+                # the startup hook stays silent so every new shell is clean.
+                printf 'quickcmd: 还没有快捷命令。添加示例:\n' >&2
+                printf '  bashmaster quickcmd add "磁盘" -- "df -h" --comment "查看磁盘用量"\n' >&2
+            fi
             ;;
         startup)
             if (($# != 2)); then

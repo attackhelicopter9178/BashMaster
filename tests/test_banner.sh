@@ -13,10 +13,15 @@ test_banner_setup() {
 }
 
 test_banner_default_render() {
-    local out
+    local out plain
+    local expected=$'####              #     #    #              #\n#   #  ###   #### #     ##  ##  ###   #### ####   ###  # ##\n####  #   # #     ####  # ## # #   # #      #    #   # ##\n#   # #####  ###  #   # #    # #####  ###   #    ##### #\n#   # #   #     # #   # #    # #   #     #  #    #     #\n####  #   # ####  #   # #    # #   # ####   ##    #### #'
+
     out=$(bm_banner_render)
-    assert_contains "$out" "BashMaster" "default render prints BashMaster"
+    plain=$(printf '%s\n' "$out" | sed $'s/\033\\[[0-9;]*m//g')
+    assert_eq "$plain" "$expected" "default render is the large BashMaster word art"
     assert_contains "$out" $'\033[' "default render uses ANSI escape sequences"
+    assert_true test "${out#*BashMaster}" = "$out" \
+        "default render has no small BashMaster label under the art"
 }
 
 test_banner_set_art() {

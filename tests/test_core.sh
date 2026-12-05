@@ -51,6 +51,20 @@ test_cli_help_and_version() {
     assert_contains "$out" "config" "help mentions config"
 }
 
+test_cli_no_args_shows_help() {
+    local out rc=0
+    out=$(bm_cli_dispatch 2>&1) || rc=$?
+    assert_eq "$rc" "0" "bare bashmaster returns 0"
+    assert_contains "$out" "用法" "bare bashmaster prints usage"
+    assert_contains "$out" "quickcmd" "help lists the quickcmd plugin"
+    assert_contains "$out" "autocomplete" "help lists the autocomplete plugin"
+
+    rc=0
+    out=$(bash "$BM_TEST_TMP/bashmaster.sh" 2>&1) || rc=$?
+    assert_eq "$rc" "0" "direct execution with no command returns 0"
+    assert_contains "$out" "用法" "direct execution with no command prints usage"
+}
+
 test_plugin_name_validation() {
     assert_exit_code 0 -- bm_plugin_is_valid_name "good_1"
     assert_exit_code 1 -- bm_plugin_is_valid_name "bad-name"
@@ -159,6 +173,10 @@ run_tests() {
 
     test_cli_help_and_version
     bm_report_test "test_cli_help_and_version" "$before"
+    before=$TEST_FAILURES
+
+    test_cli_no_args_shows_help
+    bm_report_test "test_cli_no_args_shows_help" "$before"
     before=$TEST_FAILURES
 
     test_plugin_name_validation

@@ -132,6 +132,14 @@ _bm_autocomplete_accept() {
 bm_autocomplete_cli() {
     local sub=${1:-} ver supported=no bound=no enabled=disabled blist
     case $sub in
+        ''|help)
+            printf '%s\n' \
+                "用法: bashmaster autocomplete <子命令>" \
+                "  status        查看版本/绑定/启用状态" \
+                "  test <前缀>   预览将补全成的整行" \
+                "  off           当前 shell 恢复右箭头的普通移动"
+            return 0
+            ;;
         status)
             ver="${BASH_VERSINFO[0]-0}.${BASH_VERSINFO[1]-0}"
             _bm_autocomplete_supported && supported=yes
