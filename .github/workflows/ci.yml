@@ -13,10 +13,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses the SHA-256 object format. actions/checkout
+      # initialises a SHA-1 repository and fetches the commit by raw SHA,
+      # which this GitHub server rejects ("couldn't find remote ref").
+      # Initialise a SHA-256 repository and fetch the event ref instead.
+      - name: Checkout (SHA-256)
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
 
       - name: Versions
         run: |
+          git rev-parse --show-object-format
           bash --version | head -1
           python3 --version
 
