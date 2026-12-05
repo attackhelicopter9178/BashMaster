@@ -182,7 +182,7 @@ bm_quickcmd_startup() {
 bm_quickcmd_cli() {
     local sub=${1:-} label cmd note='' val rendered
     case $sub in
-        ''|help)
+        ''|help|-h|--help)
             printf '%s\n' \
                 "用法: bashmaster quickcmd <子命令>" \
                 "  add <标签> -- <命令> [--comment <说明>]" \
@@ -193,28 +193,56 @@ bm_quickcmd_cli() {
             return 0
             ;;
         add)
-            if (($# < 4)) || [[ ${3:-} != -- ]]; then
-                printf 'quickcmd: usage: add <label> -- <command> [--comment <note>]\n' >&2
+            # Accept both the documented `add <label> -- <command> ...` form
+            # and the more natural `add <label> <command> ...` form. The `--`
+            # is optional because commands starting with `-` are uncommon here.
+            if (($# < 3)); then
+                printf 'quickcmd: 用法: add <标签> [--] <命令> [--comment <说明>]\n' >&2
                 return 1
             fi
             label=$2
-            cmd=$4
-            if (($# > 4)); then
-                if (($# == 6)) && [[ ${5:-} == --comment ]]; then
-                    note=$6
+            shift 2
+            [[ ${1:-} == -- ]] && shift
+            if (($# < 1)); then
+                printf 'quickcmd: 缺少命令\n' >&2
+                return 1
+            fi
+            cmd=$1
+            shift
+            if (($#)); then
+                if (($# == 2)) && [[ $1 == --comment ]]; then
+                    note=$2
                 else
-                    printf 'quickcmd: usage: add <label> -- <command> [--comment <note>]\n' >&2
+                    printf 'quickcmd: 用法: add <标签> [--] <命令> [--comment <说明>]\n' >&2
                     return 1
                 fi
             fi
-            _bm_quickcmd_mutate _bm_quickcmd_do_add "$label" "$cmd" "$note"
+            # Explain rejected input instead of failing silently: the data file
+            # is one TSV line per entry, so tab/newline/CR fields cannot be kept.
+            if ! _bm_quickcmd_valid_field "$label" ||
+               ! _bm_quickcmd_valid_field "$cmd" ||
+               ! _bm_quickcmd_valid_field "$note"; then
+                printf 'quickcmd: 标签、命令和说明不能包含制表符、换行或回车\n' >&2
+                return 1
+            fi
+            if [[ -z $label || -z $cmd ]]; then
+                printf 'quickcmd: 标签和命令不能为空\n' >&2
+                return 1
+            fi
+            if ! _bm_quickcmd_mutate _bm_quickcmd_do_add "$label" "$cmd" "$note"; then
+                printf 'quickcmd: 添加失败（最多 10 条，且数据文件需可写）\n' >&2
+                return 1
+            fi
             ;;
         remove)
             if (($# != 2)); then
                 printf 'quickcmd: usage: remove <n>\n' >&2
                 return 1
             fi
-            _bm_quickcmd_mutate _bm_quickcmd_do_remove "$2"
+            if ! _bm_quickcmd_mutate _bm_quickcmd_do_remove "$2"; then
+                printf 'quickcmd: 删除失败（序号需为 1-10，且该条目前存在）\n' >&2
+                return 1
+            fi
             ;;
         edit)
             if (($# < 2)); then
@@ -222,10 +250,14 @@ bm_quickcmd_cli() {
                 return 1
             fi
             shift
-            _bm_quickcmd_mutate _bm_quickcmd_do_edit "$@"
+            if ! _bm_quickcmd_mutate _bm_quickcmd_do_edit "$@"; then
+                printf 'quickcmd: 编辑失败（序号需为 1-10，字段不能为空或含制表符/换行）\n' >&2
+                return 1
+            fi
             ;;
         list|show)
-            rendered=$(bm_quickcmd_render) || return 1
+            rendered=$(bm_quickcmd_render) ||
+                { printf 'quickcmd: 无法读取快捷命令数据\n' >&2; return 1; }
             if [[ -n $rendered ]]; then
                 printf '%s\n' "$rendered"
             else

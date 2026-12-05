@@ -20,16 +20,35 @@ _bm_banner_art_path() {
     printf '%s\n' "$p"
 }
 
+# Print a prompt-looking line (expanded PS1 with the current directory) so the
+# banner reads like the output of a command run at the prompt. Bash 4.4+ can
+# expand PS1 escapes with ${var@P}; older shells fall back to a plain prompt.
+_bm_banner_prompt_line() {
+    local ps1=${PS1-} p='' host=${HOSTNAME:-localhost}
+    host=${host%%.*}
+    if (( ${BASH_VERSINFO[0]:-0} > 4 ||
+          ( ${BASH_VERSINFO[0]:-0} == 4 && ${BASH_VERSINFO[1]:-0} >= 4 ) )); then
+        p=${ps1@P}
+        # @P leaves readline's non-printing markers; they are control bytes
+        # when printed as ordinary output, so remove them.
+        p=${p//$'\001'/}
+        p=${p//$'\002'/}
+    fi
+    [[ -n $p ]] || p="${USER:-user}@$host:${PWD}\$ "
+    printf '%s\n' "$p"
+}
+
 bm_banner_render() {
-    local art_file=${BANNER_ART_FILE:-} path='' line art c0 i=0
+    local art_file=${BANNER_ART_FILE:-} path='' line art c0 i=0 pad width
     local -a colors=(
         $'\033[1;36m' $'\033[1;34m' $'\033[1;35m'
-        $'\033[1;31m' $'\033[1;33m' $'\033[1;32m'
+        $'\033[1;31m' $'\033[1;33m'
     )
 
     if [[ -n $art_file ]]; then
         path=$(_bm_banner_art_path "$art_file") || path=''
         if [[ -n $path ]]; then
+            _bm_banner_prompt_line
             while IFS= read -r line || [[ -n $line ]]; do
                 printf '%s\n' "$line"
             done < "$path"
@@ -38,20 +57,23 @@ bm_banner_render() {
     fi
 
     # Built-in art is stored in a variable: no cat at startup. This is plain
-    # startup output; it never touches PS1 or the current prompt. Each row gets
-    # a different ANSI colour so the large word is colourful.
+    # startup output; it never touches PS1 or the current prompt. The art is
+    # classic line-style figlet (mixed case, no '#') centred in the terminal.
+    _bm_banner_prompt_line
     c0=$'\033[0m'
     IFS= read -r -d '' art <<'BANNER' || :
-####              #     #    #              #
-#   #  ###   #### #     ##  ##  ###   #### ####   ###  # ##
-####  #   # #     ####  # ## # #   # #      #    #   # ##
-#   # #####  ###  #   # #    # #####  ###   #    ##### #
-#   # #   #     # #   # #    # #   #     #  #    #     #
-####  #   # ####  #   # #    # #   # ####   ##    #### #
+ ____    _  __  __    _
+| __ )   __ _  ___ | |__ |  \/  |   __ _  ___ | |_   ___  _ __
+|  _ \  / _` | / __| | '_ \ | |\/| |  / _` | / __| | __|  / _ \ | '__|
+| |_) | | (_| | \__ \ | | | | | |  | | | (_| | \__ \ | |_ |  __/ | |
+|____/  \__,_| |___/ |_| |_| |_|  |_|  \__,_| |___/  \__|  \___| |_|
 BANNER
     art=${art%$'\n'}
+    width=${COLUMNS:-80}
     while IFS= read -r line; do
-        printf '%s%s%s\n' "${colors[i]}" "$line" "$c0"
+        pad=$(( (width - ${#line}) / 2 ))
+        (( pad < 0 )) && pad=0
+        printf '%*s%s%s%s\n' "$pad" '' "${colors[i]}" "$line" "$c0"
         i=$(( (i + 1) % ${#colors[@]} ))
     done <<< "$art"
     return 0
@@ -100,7 +122,7 @@ _bm_banner_set_art() {
 bm_banner_cli() {
     local sub=${1:-}
     case $sub in
-        ''|help)
+        ''|help|-h|--help)
             printf '%s\n' \
                 "用法: bashmaster banner <子命令>" \
                 "  preview         预览当前横幅" \

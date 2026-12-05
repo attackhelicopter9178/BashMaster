@@ -51,7 +51,13 @@ bashmaster() { bm_cli_dispatch "$@"; }
 bm() { bashmaster "$@"; }
 bmq() {
     if _bm_is_enabled quickcmd; then
-        bashmaster quickcmd show "$@"
+        # No arguments: show the list (compatible with the original bmq).
+        # With arguments: forward to quickcmd, so `bmq add ...` works too.
+        if (($#)); then
+            bashmaster quickcmd "$@"
+        else
+            bashmaster quickcmd show
+        fi
     else
         printf 'bashmaster: quickcmd is not enabled\n' >&2
         return 1

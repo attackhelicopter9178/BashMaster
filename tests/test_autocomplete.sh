@@ -229,9 +229,44 @@ test_cli_test_uses_history() {
     assert_eq "$out" 'git push origin main' \
         "test prints the full line it would complete to"
 
-    out=$(bm_autocomplete_cli test 'zzz'); rc=$?
+    out=$(bm_autocomplete_cli test git pu); rc=$?
+    assert_eq "$rc" '0' "test joins multiple words into one prefix"
+    assert_eq "$out" 'git push origin main' \
+        "test accepts an unquoted multi-word prefix"
+
+    out=$(bm_autocomplete_cli test 'zzz' 2>/dev/null); rc=$?
     assert_eq "$rc" '1' "test returns 1 when no history entry matches"
-    assert_eq "$out" '' "test prints nothing when no history entry matches"
+    assert_eq "$out" '' "test prints nothing on stdout when no history entry matches"
+}
+
+test_cli_test_explains_failures() {
+    local out rc
+    history -c
+    history -s 'git push origin main'
+
+    out=$(bm_autocomplete_cli test 2>&1); rc=$?
+    assert_eq "$rc" '1' "test without a prefix fails"
+    assert_contains "$out" "用法" "test without a prefix prints usage"
+
+    out=$(bm_autocomplete_cli test '' 2>&1); rc=$?
+    assert_eq "$rc" '1' "test with an empty prefix fails"
+    assert_contains "$out" "前缀不能为空" "an empty prefix is explained"
+
+    out=$(bm_autocomplete_cli test 'zzz' 2>&1); rc=$?
+    assert_eq "$rc" '1' "a non-matching prefix fails"
+    assert_contains "$out" "没有以该前缀开头" "a non-match is explained"
+
+    out=$(bm_autocomplete_cli test $'a\nb' 2>&1); rc=$?
+    assert_eq "$rc" '1' "a multi-line prefix fails"
+    assert_contains "$out" "多行内容不支持补全" "a multi-line prefix is explained"
+}
+
+test_cli_on_noninteractive() {
+    local out rc
+    out=$(bm_autocomplete_cli on 2>&1); rc=$?
+    assert_eq "$rc" '1' "on requires an interactive shell"
+    assert_contains "$out" "只在交互式 shell 中可用" \
+        "on explains the interactive requirement"
 }
 
 test_cli_off_rebinds() {
@@ -339,6 +374,14 @@ run_tests() {
 
     test_cli_test_uses_history
     bm_report_test "test_cli_test_uses_history" "$before"
+    before=$TEST_FAILURES
+
+    test_cli_test_explains_failures
+    bm_report_test "test_cli_test_explains_failures" "$before"
+    before=$TEST_FAILURES
+
+    test_cli_on_noninteractive
+    bm_report_test "test_cli_on_noninteractive" "$before"
     before=$TEST_FAILURES
 
     test_cli_off_rebinds

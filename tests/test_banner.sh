@@ -13,15 +13,28 @@ test_banner_setup() {
 }
 
 test_banner_default_render() {
-    local out plain
-    local expected=$'####              #     #    #              #\n#   #  ###   #### #     ##  ##  ###   #### ####   ###  # ##\n####  #   # #     ####  # ## # #   # #      #    #   # ##\n#   # #####  ###  #   # #    # #####  ###   #    ##### #\n#   # #   #     # #   # #    # #   #     #  #    #     #\n####  #   # ####  #   # #    # #   # ####   ##    #### #'
+    local out plain art first
+    local expected
+    expected=$(cat <<'ART'
+ ____    _  __  __    _
+| __ )   __ _  ___ | |__ |  \/  |   __ _  ___ | |_   ___  _ __
+|  _ \  / _` | / __| | '_ \ | |\/| |  / _` | / __| | __|  / _ \ | '__|
+| |_) | | (_| | \__ \ | | | | | |  | | | (_| | \__ \ | |_ |  __/ | |
+|____/  \__,_| |___/ |_| |_| |_|  |_|  \__,_| |___/  \__|  \___| |_|
+ART
+)
 
     out=$(bm_banner_render)
     plain=$(printf '%s\n' "$out" | sed $'s/\033\\[[0-9;]*m//g')
-    assert_eq "$plain" "$expected" "default render is the large BashMaster word art"
+    first=${plain%%$'\n'*}
+    art=${plain#*$'\n'}
+    assert_contains "$first" '$ ' "render starts with a prompt-looking line"
+    while IFS= read -r line; do
+        assert_contains "$art" "$line" "mixed-case art line is rendered: $line"
+    done <<< "$expected"
     assert_contains "$out" $'\033[' "default render uses ANSI escape sequences"
-    assert_true test "${out#*BashMaster}" = "$out" \
-        "default render has no small BashMaster label under the art"
+    assert_true test "${art#*BashMaster}" = "$art" \
+        "the art itself has no small BashMaster label"
 }
 
 test_banner_set_art() {

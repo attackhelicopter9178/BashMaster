@@ -132,11 +132,12 @@ _bm_autocomplete_accept() {
 bm_autocomplete_cli() {
     local sub=${1:-} ver supported=no bound=no enabled=disabled blist
     case $sub in
-        ''|help)
+        ''|help|-h|--help)
             printf '%s\n' \
                 "用法: bashmaster autocomplete <子命令>" \
                 "  status        查看版本/绑定/启用状态" \
-                "  test <前缀>   预览将补全成的整行" \
+                "  on            在当前 shell 启用（重新绑定右方向键）" \
+                "  test <前缀>   预览将补全成的整行（可写多个词）" \
                 "  off           当前 shell 恢复右箭头的普通移动"
             return 0
             ;;
@@ -151,17 +152,57 @@ bm_autocomplete_cli() {
             printf 'supported: %s (Bash %s)\n' "$supported" "$ver"
             printf 'bound: %s\n' "$bound"
             printf 'enabled: %s\n' "$enabled"
+            printf 'hint: 光标在行尾时按右方向键补全；若刚启用，先执行 bashmaster autocomplete on\n'
             return 0
             ;;
         test)
             # Use this shell's live history; command substitution keeps the
-            # output textual — it is printed verbatim, never executed.
-            local prefix=${2-} match
-            match=$(_bm_autocomplete_candidates | _bm_autocomplete_pick "$prefix") ||
+            # output textual — it is printed verbatim, never executed. Join
+            # multiple words so `test git push` means the prefix "git push".
+            local prefix='' match cand
+            if (($# < 2)); then
+                printf 'autocomplete: 用法: bashmaster autocomplete test <前缀>\n' >&2
                 return 1
-            [[ -n $match ]] || return 1
+            fi
+            prefix="${*:2}"
+            if [[ -z $prefix ]]; then
+                printf 'autocomplete: 前缀不能为空\n' >&2
+                return 1
+            fi
+            if [[ $prefix == *$'\n'* || $prefix == *$'\r'* ]]; then
+                printf 'autocomplete: 多行内容不支持补全\n' >&2
+                return 1
+            fi
+            cand=$(_bm_autocomplete_candidates)
+            if [[ -z $cand ]]; then
+                printf 'autocomplete: 当前 shell 没有可用历史（history 需在交互式 shell 中）\n' >&2
+                return 1
+            fi
+            match=$(printf '%s\n' "$cand" | _bm_autocomplete_pick "$prefix") || match=''
+            if [[ -z $match ]]; then
+                printf 'autocomplete: 没有以该前缀开头的历史命令（多行命令会被跳过）\n' >&2
+                return 1
+            fi
             printf '%s\n' "$match"
             return 0
+            ;;
+        on)
+            if ! _bm_autocomplete_supported; then
+                printf 'autocomplete: 需要 Bash 4.0+（当前 %s）\n' "${BASH_VERSINFO[0]-?}" >&2
+                return 1
+            fi
+            if [[ $- != *i* ]]; then
+                printf 'autocomplete: 只在交互式 shell 中可用\n' >&2
+                return 1
+            fi
+            bm_autocomplete_startup
+            blist=$(bind -X 2>/dev/null)
+            if [[ $blist == *_bm_autocomplete_accept* ]]; then
+                printf 'autocomplete: 已在当前 shell 启用（行尾按右方向键）\n'
+                return 0
+            fi
+            printf 'autocomplete: 绑定失败，请检查终端/readline 设置\n' >&2
+            return 1
             ;;
         off)
             # Restore the normal right-arrow movement for this shell only,
